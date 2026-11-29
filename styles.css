@@ -68,3 +68,12 @@ main:focus{outline:none}
 main,dialog{overflow-wrap:break-word}dialog{scroll-padding-block:80px 24px}dialog :is(input,select,button,summary,[tabindex]){scroll-margin-block:80px 24px}
 @media(max-width:959px){html{scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))}main :is(a,button,input,select,summary,[tabindex]){scroll-margin-bottom:calc(96px + env(safe-area-inset-bottom))}}
 @media(forced-colors:active){.button,.icon-button,.field input,.field select,.calendar-card,.exercise-card{border:1px solid ButtonText}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline-color:Highlight}.arc-bar{fill:GrayText}.arc-current .arc-bar,.arc-current-marker{fill:Highlight}.arc-completed .arc-bar{fill:LinkText}.arc-race{fill:CanvasText}.arc-inspected{stroke:CanvasText}}
+
+/* Persistent day controls share the native dialog header without replacing focusable buttons. */
+.dialog-day-nav{display:flex;align-items:center;gap:8px;flex:1;min-width:0;margin-right:12px}
+.dialog-day-nav[hidden],#dialog-context[hidden]{display:none}
+.dialog-day-nav time{flex:1;text-align:center;font-size:13px;line-height:1.5;font-weight:600;min-width:0}
+.dialog-day-nav .icon-button{flex:none;width:44px;height:44px;font-size:25px;line-height:1}
+.calendar-card.is-selected,.month-cell.is-selected{border-color:var(--sage);box-shadow:inset 0 0 0 1px var(--sage)}
+.month-cell.outside-plan:hover{background:var(--raised);border-color:var(--control-line)}
+@media(max-width:639px){.dialog-day-nav{gap:4px;margin-right:8px}.dialog-day-nav time{font-size:12px}}

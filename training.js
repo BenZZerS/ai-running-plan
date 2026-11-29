@@ -5,7 +5,7 @@
   const START = Date.UTC(2026, 10, 2);
   const athlete = {
     name: 'Benz', born: '1989-08-04', weight: 56.5, height: 170,
-    maxHR: 201, restingHR: 64, lthr: 190,
+    maxHR: 201, restingHR: 63, lthr: 190,
     current: { easy: '≈6:45 /km', steady: '≈5:30 /km', source: 'Latest self-reported references; not a threshold test' },
     history: [
       { id: 'mag-mile-2026', name: 'Run Mag Mile 10K', date: '2026-09-12', km: 10, seconds: 3454, pace: '5:40', label: '10K', distanceBasis: 'nominal', verified: true, bestPace: '3:57', avgHR: 183, maxHR: 196, cadence: 169, power: 242, contact: 262 },
@@ -50,24 +50,51 @@
     goal: { name: 'Goal-HM practice', pace: [338, 340], zone: null, rpe: '5–6 / 10', cue: 'Conditional target, not confirmed fitness. Use controlled steady effort instead if recovery or recent results do not support it.' },
     longRun: { name: 'Easy long run', pace: [405, 450], zone: 2, rpe: '3 / 10', cue: 'Mostly conversational. Shorten to about 120–130 minutes if fatigue or pace makes the full distance excessive.' }
   };
+  // Reported November 29; these overlapping Bevel observations are not HRR thresholds.
+  const paceReferences={reportedOn:'2026-11-29',source:'User-supplied Bevel HR-zone observations',zones:[
+    {zone:2,average:403,pace:[388,418]}, {zone:3,average:382,pace:[367,397]},
+    {zone:4,average:352,pace:[337,367]}, {zone:5,average:332,pace:[317,347]}
+  ]};
+  const trainingEvidence={reportedOn:'2026-11-29',source:'User-reported actual weekly running summaries',
+    totalBasis:'Reported total running; warm-up/cool-down split and individual run dates were not supplied.',
+    recovery:{persistentSoreness:false,unusualFatigue:false,pain:false},
+    weeks:[
+      {week:1,from:'2026-11-02',to:'2026-11-08',km:21.6,longestKm:5.6},
+      {week:2,from:'2026-11-09',to:'2026-11-15',km:21.3,longestKm:6.1},
+      {week:3,from:'2026-11-16',to:'2026-11-22',km:28.2,longestKm:10},
+      {week:4,from:'2026-11-23',to:'2026-11-29',km:27.2,longestKm:9}
+    ]
+  };
+  const revision={effective:'2026-11-30',week:5,label:'Bevel-informed Week 5 revision',
+    note:'Conditional proposal based on reported 28.2/27.2 km recent weeks, 10/9 km longest runs and normal recovery on November 29. Later tolerance remains to establish. Repeat or reduce the last comfortable week if needed; do not catch up. Build aerobic durability for a possible autumn 2027 marathon; no marathon block is scheduled.'};
+  // Retain legacy targets for historical days. Observation ranges are context, not prescriptions.
+  const revisedTargets={...targets,
+    easy:{...targets.easy,pace:[403,450],cue:'Full sentences, RPE 2–3. Start near the observed Z2 average or slower; the faster edge of the observed range is not a requirement. Slow down for heat, hills or fatigue.'},
+    longRun:{...targets.longRun,pace:[403,450],cue:'Conversational throughout; start toward the slower end. Shorten to about 120–130 minutes if needed. No fast finish is required.'},
+    steady:{...targets.steady,pace:[377,397],cue:'Controlled conversation, RPE 4–5. Use the middle/slower part of the observed Z3 range; keep one repetition in reserve.'},
+    tempo:{...targets.tempo,pace:[352,367],cue:'Controlled short phrases, RPE 6. Start toward 6:07/km and only approach the observed Z4 average if repeatable; this is not a threshold test.'},
+    interval:{...targets.interval,pace:[327,347],cue:'Repeatable short work at RPE 7, not sprinting. The observed Z5 range is context only; HR lags and must not be chased.'},
+    aerobicInterval:{...targets.aerobicInterval,pace:[337,352],cue:'Repeatable 3–4 minute work at RPE 6–7. Start toward 5:52/km; reduce a repetition or run easy if form or recovery slips. HR lags: never accelerate to enter a zone.'}
+  };
+  function targetsForDate(date=chicagoDate()){return validDate(date)&&date>=revision.effective?revisedTargets:targets;}
   // Columns: Thu easy, Tue main, Sat easy, Sun long scheduled km; session; recovery week.
   // Warm-up/cool-down running is extra and has its own numeric fields.
   const rows = [
     [0,3.5,4,4.5,'recovery',true], [4,4.5,3.5,6,'strides',false],
     [4.5,5,4,6.5,'fartlek4',false], [5,5,5,7,'fartlek6',false],
-    [5.5,6,5,7.5,'steady9',false], [4.5,5,4,6.5,'easy',true],
-    [5.5,6.5,5.5,8,'steady12',false], [6,7,6,8.5,'fartlek9',false],
-    [5,6,5,7,'easy',true], [6.5,7.5,6,9,'tempo12',false],
-    [7,8,6.5,9.5,'interval3x3',false], [7.5,8.5,7,10,'tempo18',false],
-    [6,7,6,8,'easy',true], [8,8.5,7,11,'goal3',false],
-    [8,9,7.5,12,'interval3x4',false], [6.5,7,6.5,10,'easy',true],
-    [8,8.5,7.5,13,'norwegian4x4',false], [8,9,7.5,14,'tempo20',false],
-    [6,7,5,15,'strides',true], [5,5.5,3.5,8,'easy',true],
-    [4.5,6,4.5,10,'easy',true], [7,7,6,14,'fartlek12',false],
-    [7.5,7.5,6,15,'goal4',false], [6,7,5,12,'easy',true],
-    [8,8,6,16,'norwegian4x4',false], [8,8,6.5,17.5,'easy',false],
-    [5,5,8.04672,5,'easy',true], [8,8,6,19,'strides',false],
-    [6.5,7,5.5,13,'tempo12',true], [5,6,5,8,'goal9min',true],
+    [6,6,5.5,9,'steady9',false], [4.5,5,4.5,8,'easy',true],
+    [6,6.5,5.5,9.5,'steady12',false], [6,7,6.5,10,'fartlek9',false],
+    [5,6,5,8.5,'easy',true], [7,7.5,6.5,11,'tempo12',false],
+    [7.5,8,7,11.5,'interval3x3',false], [8,8.5,7.5,12,'tempo18',false],
+    [6.5,7,6.5,10,'easy',true], [8.5,9,7.5,12.5,'goal3',false],
+    [8.5,9.5,8,13.5,'interval3x4',false], [7,7,7,11,'easy',true],
+    [9,8.5,8.5,14.5,'norwegian4x4',false], [8.5,9,8.5,15,'tempo20',false],
+    [6.5,7,5.5,15,'strides',true], [5,5.5,3.5,8,'easy',true],
+    [4.5,6,4.5,10,'easy',true], [7.5,7,6.5,16,'fartlek12',false],
+    [8,7.5,6.5,17,'goal4',false], [6.5,7,5.5,12,'easy',true],
+    [9,8,7,18,'norwegian4x4',false], [8.5,8,7.5,18.5,'easy',false],
+    [5,5,8.04672,5,'easy',true], [9,8,7,19,'strides',false],
+    [6.5,7,5.5,13,'tempo12',true], [4.5,6,4.5,8,'goal9min',true],
     [3.5,3.5,2,21.0975,'strides',true]
   ];
   const quality = {
@@ -114,7 +141,7 @@
       title:'Easy run + relaxed strides', qualityKm:round(4*15/300),
       strides:true, note:'Within the scheduled run, include 4 × 15 seconds relaxed strides on flat ground, with full easy recovery. Smooth, not sprinting; skip if sore.'
     }:{});
-    const t=targets[q.kind];
+    const t=targetsForDate(dateAt((week-1)*7))[q.kind];
     return running('Tue',km,q.kind,{
       type:q.type||q.kind, title:q.title, work:{...q}, leadInKm:q.kind==='aerobicInterval'&&week<=14?.5:0, qualityKm:round(q.reps*(q.workKm || q.minutes*60/avg(t.pace))),
       warmupKm:week===31?.75:week<=14?1:1.5, cooldownKm:week===31||week<=14?.5:1,
@@ -148,13 +175,13 @@
       days[2]={day:'Wed',type:'strength',title:strength.reset.name,strength:'reset',km:0};
       days[5]=running('Sat',r[2],'easy');
     }
-    if(week===26){days[6]={...days[6],title:'Long run · optional HM rehearsal',target:'goal',qualityKm:4,work:{kind:'goal',reps:2,workKm:2,recovery:4},note:'Only after comfortable prior weeks: 2 × 2 km at conditional goal HM pace with 4 min easy between; remaining distance easy. Otherwise all 17.5 km easy. No other quality this week. Shorten around 120–130 minutes if needed.'};}
+    if(week===26){days[6]={...days[6],title:'Long run · optional HM rehearsal',target:'goal',qualityKm:4,work:{kind:'goal',reps:2,workKm:2,recovery:4},note:'Only after comfortable prior weeks: 2 × 2 km at conditional goal HM pace with 4 min easy between; remaining distance easy. Otherwise all 18.5 km easy. No other quality this week. Shorten around 120–130 minutes if needed.'};}
     if(week===27){
       days[2]=rest('Wed','Rest & mobility before tune-up');
       days[5]={day:'Sat',type:'race',raceId:'cinco',target:'tempo',title:'Cinco de Miler · 5 mile tune-up',km:races.cinco.km,qualityKm:races.cinco.km,warmupKm:1.5,cooldownKm:1,pace:races.cinco.pace,note:'The only hard session this week. Five miles = 8.04672 km. Estimated controlled guide 5:40–5:55/km (about 45:36–47:36); start at the slower end, RPE 6–7, no sprint requirement. Primary HM preparation takes priority. Walk instead of jogging the cool-down if sore.'};
       days[6]=running('Sun',5,'recovery',{note:'Optional 5 km very gentle recovery after Cinco; shorten, walk or rest if soreness or fatigue persists. No long run or fast finish today; do not make up missed distance.'});
     }
-    if(week===28){days[1]=running('Tue',r[1],'easy',{note:'Easy only after Cinco. Shorten if recovery is incomplete; no catch-up quality.'});days[2].strength='reset';days[2].title=strength.reset.name;days[6].note+=' Resume the 19 km only with normal recovery and recent 16–17.5 km tolerance; shorten otherwise.';}
+    if(week===28){days[1]=running('Tue',r[1],'easy',{note:'Easy only after Cinco. Shorten if recovery is incomplete; no catch-up quality.'});days[2].strength='reset';days[2].title=strength.reset.name;days[6].note+=' Resume the 19 km only with normal recovery and recent 17–18.5 km tolerance; shorten otherwise.';}
     if(week===29)days[2].note='One light technique set, bodyweight; avoid soreness.';
     if(week>=30)days[2]=rest('Wed','Rest & mobility','No new strength stimulus in the final taper.');
     if(week===31){
@@ -168,7 +195,7 @@
     const raceWeek=days.some(d=>d.type==='race');
     const qualityReason=week<=2?'Post-15K recovery: no structured speed in Weeks 1–2; Week 2 strides are optional only after soreness settles.':raceWeek?'Race replaces the weekly quality session; all other running stays easy.':week===28?'After Cinco: no extra speed this week; resume easy volume only if recovery is normal.':week===26?'Optional Sunday HM blocks are this week’s sole quality session; keep Tuesday easy.':week>=29?'Taper: retain only the brief prescribed reminder; shorten or skip it if recovery is incomplete.':r[5]?'Cutback: no structured speed; easy running and recovery take priority.':'One Tuesday quality session only. Repeat a stage or run easy if prior weeks, sleep or soreness do not support progression.';
     days.forEach((d,j)=>{d.date=dateAt(i*7+j);d.id=d.date;});
-    return {week,phase:phase.id,phaseName:phase.short,from:dateAt(i*7),to:dateAt(i*7+6),recovery:r[5],qualityReason,focus:phase.note+' '+qualityReason,days};
+    return {week,phase:phase.id,phaseName:phase.short,from:dateAt(i*7),to:dateAt(i*7+6),recovery:r[5],qualityReason,focus:phase.note+' '+qualityReason+(week>=revision.week?' '+revision.note:''),days};
   });
   // Scenario arithmetic is a coaching illustration, not a fitted physiological response model.
   function paceScenario(weekNumber,{history=athlete.history,asOf=chicagoDate()}={}){
@@ -182,7 +209,7 @@
     const fastGap=perf.low?Math.max(0,1-goal/perf.low):0;
     const ceiling=Math.min(.03,gap,fastGap);
     const eligible=w=>anchor!=null&&w.week>=anchor&&w.week<=28&&w.week>2&&!w.recovery&&w.week!==28&&!w.days.some(d=>d.type==='race');
-    const dose=w=>w.days.reduce((n,d)=>n+(d.km+(d.warmupKm||0)+(d.cooldownKm||0))*avg(targets.easy.pace)/60,0);
+    const dose=w=>w.days.reduce((n,d)=>n+(d.km+(d.warmupKm||0)+(d.cooldownKm||0))*avg(targetsForDate(w.from).easy.pace)/60,0);
     const pool=plan.filter(eligible),total=pool.reduce((n,w)=>n+dose(w),0);
     const prior=pool.filter(w=>w.week<weekNumber).reduce((n,w)=>n+dose(w),0);
     const fraction=total?Math.min(1,prior/total):0;
@@ -190,8 +217,8 @@
     return {week:weekNumber,anchor,progress:fraction,improvement:ceiling*smooth,ceiling,factor:1-ceiling*smooth,baselineHM:midpoint,goalSeconds:goal,label:'Projected training scenario'};
   }
   function targetFor(d,options={}){
-    const key=d.target||'easy',base=targets[key]||targets.easy;
-    const enabled=options.mode==='projected'&&validDate(d.date)&&d.date>(options.today||options.asOf||chicagoDate())&&options.marks?.[d.id]!==true&&d.type!=='race';
+    const key=d.target||'easy',bank=targetsForDate(d.date),base=bank[key]||bank.easy;
+    const enabled=options.mode==='projected'&&validDate(d.date)&&d.date>=revision.effective&&d.date>(options.today||options.asOf||chicagoDate())&&options.marks?.[d.id]!==true&&d.type!=='race';
     const scenario=enabled?paceScenario(currentWeek(d.date),options):null;
     // Recovery, preparation, strides and conditional goal practice never accelerate with this scenario.
     const adjustable=['easy','longRun','steady','tempo','interval','aerobicInterval'].includes(key);
@@ -201,7 +228,8 @@
   function sessionSegments(d,options={}){
     if(!(d.km>0))return [];
     const segments=[],primary=targetFor(d,options),easy=targetFor({...d,type:'easy',target:'easy',pace:undefined},options);
-    const preparation={...targets.easy,pace:[...targets.easy.pace],projected:false};
+    const preparationBase=targetsForDate(d.date).easy;
+    const preparation={...preparationBase,pace:[...preparationBase.pace],projected:false};
     const add=(kind,label,{km,minutes,target=easy,extra=false,purposeful=false,estimatedPrescription=false}={})=>{
       const timed=minutes!=null,seconds=timed?minutes*60:km*avg(target.pace);
       const distance=timed?seconds/avg(target.pace):km;
@@ -320,19 +348,22 @@
     while(cells.length%7)cells.push(null);
     return cells;
   }
-  function zoneEffortGuides(options={}){
-    const guideDate=options.date||dateAt(((options.week||currentWeek(options.asOf||chicagoDate())||1)-1)*7+6);
-    return [
-      {name:'Recovery',target:'recovery',effort:'RPE 1–2 · very gentle',purpose:'Recovery jogs; walking or rest if jogging is not restorative.',suffix:'or slower'},
-      {name:'Aerobic base',target:'easy',effort:'RPE 2–3 · full sentences',purpose:'Easy runs and most long running; build repeatable aerobic volume.',suffix:'or slower'},
-      {name:'Controlled steady',target:'steady',effort:'RPE 4–5 · controlled conversation',purpose:'Modest steady blocks; purposeful without racing.',suffix:''},
-      {name:'Controlled tempo',target:'tempo',effort:'RPE 6 · short phrases',purpose:'Controlled tempo blocks with easy recovery between.',suffix:''},
-      {name:'Brief faster work',target:'interval',effort:'RPE 7 · repeatable short reps',purpose:'Short-rep pace example only. HR lags; do not accelerate to enter Z5.',suffix:''}
-    ].map((guide,i)=>({...guide,zone:i+1,pace:targetFor({date:guideDate,id:guideDate,type:guide.target,target:guide.target},options).pace}));
+  function zoneEffortGuides(){
+    const descriptions=[
+      {name:'Recovery',target:'recovery',effort:'RPE 1–2 · very gentle',purpose:'No Bevel Z1 pace was supplied. This is a coaching recovery guide, not an observation.',suffix:'or slower'},
+      {name:'Aerobic base',target:'easy',effort:'RPE 2–3 · full sentences',purpose:'Observed range only. Easy and long runs may be slower; conversational effort governs.',suffix:''},
+      {name:'Controlled steady',target:'steady',effort:'RPE 4–5 · controlled conversation',purpose:'Overlaps adjacent observed zones. Use the separate steady prescription for scheduled blocks.',suffix:''},
+      {name:'Controlled tempo',target:'tempo',effort:'RPE 6 · short phrases',purpose:'A field observation, not measured lactate threshold. Scheduled tempo starts toward the slower end.',suffix:''},
+      {name:'Brief faster work',target:'interval',effort:'RPE 7 · repeatable short reps',purpose:'HR lags: do not accelerate to enter Z5. Longer repetitions use the separate, slower controlled-interval target.',suffix:''}
+    ];
+    return descriptions.map((guide,i)=>{
+      const observed=paceReferences.zones.find(z=>z.zone===i+1);
+      return {...guide,zone:i+1,pace:[...(observed?.pace||revisedTargets.recovery.pace)],average:observed?.average??null,observed:!!observed};
+    });
   }
 
   const workoutLabels=d=>[...new Set(workoutKinds(d).map(k=>k.category))].map(key=>({key,text:categories.find(c=>c.id===key).name}));
-  const api={paceScenario,targetFor,sessionSegments,weekProgress,categories,workoutKinds,categoryDays,validMonth,shiftMonth,monthGrid,zoneEffortGuides,workoutOn,parseDuration,validDate,validRace,validResult,personalBest,performance,countdown,workoutLabels,raceCalendar,athlete,races,sources,phases,targets,plan,strength,zones,stats,sessionStats,dateAt,chicagoDate,currentWeek,predict,round};
+  const api={trainingEvidence,paceReferences,revision,targetsForDate,paceScenario,targetFor,sessionSegments,weekProgress,categories,workoutKinds,categoryDays,validMonth,shiftMonth,monthGrid,zoneEffortGuides,workoutOn,parseDuration,validDate,validRace,validResult,personalBest,performance,countdown,workoutLabels,raceCalendar,athlete,races,sources,phases,targets,plan,strength,zones,stats,sessionStats,dateAt,chicagoDate,currentWeek,predict,round};
   root.APEX=api;
   if(typeof module!=='undefined') module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);
