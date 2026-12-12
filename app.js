@@ -3,15 +3,25 @@
   'use strict';
   const D=window.APEX, $=s=>document.querySelector(s);
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const fmt=x=>Number(x).toLocaleString('en-US',{maximumFractionDigits:4});
-  const pace=s=>{const n=Math.round(s);return `${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`;};
-  const precisePace=s=>{const n=Math.round(s*10);return `${Math.floor(n/600)}:${(n%600/10).toFixed(1).padStart(4,'0')}`;};
+  const numberFormat=new Intl.NumberFormat('en-US',{maximumFractionDigits:4});
+  const fmt=x=>numberFormat.format(x);
+  const pace=seconds=>D.formatPace(seconds);
   const duration=s=>{s=Math.round(s);return `${Math.floor(s/3600)?Math.floor(s/3600)+':':''}${Math.floor(s/3600)?String(Math.floor(s%3600/60)).padStart(2,'0'):Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;};
-  const date=(iso,options={month:'short',day:'numeric'})=>new Intl.DateTimeFormat('en-US',{timeZone:'UTC',...options}).format(new Date(iso+'T12:00:00Z'));
+  const raceFinish=seconds=>{
+    const milliseconds=Math.round(seconds*1000);
+    const fraction=String(milliseconds%1000).padStart(3,'0').replace(/0+$/,'');
+    return duration(Math.floor(milliseconds/1000))+(fraction?'.'+fraction:'');
+  };
+  const dateFormats=new Map();
+  const date=(iso,options={month:'short',day:'numeric'})=>{
+    const key=JSON.stringify(options);
+    if(!dateFormats.has(key))dateFormats.set(key,new Intl.DateTimeFormat('en-US',{timeZone:'UTC',...options}));
+    return dateFormats.get(key).format(new Date(iso+'T12:00:00Z'));
+  };
   const today=()=>D.chicagoDate();
   const week=()=>D.plan[state.week-1];
   const days=D.plan.flatMap(w=>w.days);
-  const labels={home:'Overview',calendar:'Calendar',workouts:'Workouts',zones:'HR zones',reports:'Coach reports',athlete:'Athlete',strength:'Strength',performance:'Race performance',settings:'Settings',more:'Your training space'};
+  const labels={home:'Overview',calendar:'Calendar',workouts:'Workouts',zones:'HR zones',athlete:'Athlete',strength:'Strength',performance:'Performance & Analytics',settings:'Settings',more:'Your training space'};
   const paths={home:'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z',calendar:'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2m2 10h2m4 0h2m-8 4h2',workouts:'m13 2-3 8H4l7 5-2 7 11-12h-7Z',zones:'M3 12h4l3-8 4 16 3-8h4',reports:'M4 20h17M7 15v-4m5 4V6m5 9V3',athlete:'M20 21v-2a7 7 0 0 0-14 0v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',strength:'M6 5v14m12-14v14M3 8v8m18-8v8M6 12h12',more:'M4 5h16M4 12h16M4 19h16',arrow:'M5 12h14m-6-6 6 6-6 6',chevron:'m9 5 7 7-7 7',left:'m15 5-7 7 7 7',check:'m5 12 4 4L19 6',leaf:'M20 3C8 2 1 10 6 17s17 0 14-14ZM5 20 16 8',clock:'M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',flag:'M5 22V3m0 1c6-4 8 4 15 0v10c-7 4-9-4-15 0',info:'M12 11v6m0-10h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',moon:'M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10',download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',search:'m21 21-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'};
   Object.assign(paths,{settings:'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1ZM16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',easyRun:'M3 16c4 0 5-4 6-8l4 2 1 4 6 3v3H3Zm7-5 3 1m-4 2 3 1',longRun:'M3 19h18M3 16l6-11 5 8 3-5 5 8M7 9l2 3 2-2'});
   const icon=(name)=>`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.workouts}"/></svg>`;
@@ -23,40 +33,54 @@
     try{const parsed=JSON.parse(value||'{}');return {results:Array.isArray(parsed.results)?parsed.results.slice(0,100).filter(r=>D.validResult(r)):[],races:Array.isArray(parsed.races)?parsed.races.slice(0,100).filter(r=>D.validRace(r)&&!D.raceCalendar.some(base=>base.id===r.id)):[],primaryId:typeof parsed.primaryId==='string'?parsed.primaryId:D.races.primary.id};}catch{return {results:[],races:[],primaryId:D.races.primary.id};}
   }
   let racing;try{racing=loadRacing(localStorage.getItem(RACING_KEY));}catch{racing=loadRacing();storageAvailable=false;}
-  const state={selectedDate:null,arcWeek:null,settingsWeek:D.currentWeek()||1,paceMode:'baseline',scenarioAnchor:today(),racing,week:D.currentWeek()||((today()<D.plan[0].from)?1:31),phase:'all',route:'home',type:'all',subtype:'all',month:today().slice(0,7),followMonth:true,scope:'week',query:'',done:stored,followToday:true};
+  const REVIEW_KEY='apex-training-reviews-v1';
+  function loadReviews(value){
+    try{const rows=JSON.parse(value||'[]');return Array.isArray(rows)?[...new Map(rows.filter(r=>D.validWeekReview(r,today())).map(r=>[r.week,r])).values()]:[];}catch{return [];}
+  }
+  let weekReviews=[];try{weekReviews=loadReviews(localStorage.getItem(REVIEW_KEY));}catch{storageAvailable=false;}
+  const state={weekReviews,heroRace:null,selectedDate:null,arcWeek:null,scenarioAnchor:today(),racing,week:D.currentWeek()||((today()<D.plan[0].from)?1:D.plan.length),phase:'all',route:'home',type:'all',subtype:'all',month:today().slice(0,7),followMonth:true,scope:'week',query:'',done:stored,followToday:true};
   let toastTimer,returnFocus=null,returnSelector=null,pendingStorageRefresh=false,workoutDate=null,workoutBounds=null;
   const results=()=>[...D.athlete.history,...state.racing.results];
   const raceList=()=>[...D.raceCalendar,...state.racing.races];
-  const primaryRace=()=>raceList().find(r=>r.id===state.racing.primaryId)||D.races.primary;
+  const primaryRace=()=>raceList().find(r=>r.id===(state.racing.primaryId==='focus-north-shore'?D.races.primary.id:state.racing.primaryId) && state.racing.primaryId!==D.races.primary.id)||D.campaignRace(today());
   function saveRacing(){try{localStorage.setItem(RACING_KEY,JSON.stringify(state.racing));return true;}catch{storageAvailable=false;return false;}}
   const done=d=>state.done[d.id]===true;
-  const modelOptions=()=>({mode:state.paceMode,asOf:state.scenarioAnchor,today:today(),history:results(),marks:state.done});
-  const session=d=>D.sessionStats(d,modelOptions());
-  const weekStats=w=>D.stats(w,modelOptions());
-  function modelControls(){return `<section class="pace-model-controls" aria-label="Pace model"><label class="field"><span>Pace targets</span><select id="pace-mode-select"><option value="baseline" ${state.paceMode==='baseline'?'selected':''}>Baseline · current coaching targets</option><option value="projected" ${state.paceMode==='projected'?'selected':''}>Projected future scenario · conditional</option></select></label><p>${state.paceMode==='projected'?'Scenario applies only to future, unmarked training. Past dates, races and current-day targets stay at baseline.':'No improvement assumed from elapsed weeks or completion marks.'}</p></section>`;}
+  const modelOptions=()=>({mode:'progressive',asOf:state.scenarioAnchor,today:today()});
+  // Full-week calculations are immutable within a visit across both campaigns.
+  const plannedStats=new Map();
+  const plannedSessions=new WeakMap();
+  function session(day){
+    if(!plannedSessions.has(day))plannedSessions.set(day,D.sessionStats(day));
+    return plannedSessions.get(day);
+  }
+  function weekStats(w){
+    const key=w.week;
+    if(!plannedStats.has(key))plannedStats.set(key,D.stats(w));
+    return plannedStats.get(key);
+  }
   function arcData(){
-    const current=D.currentWeek(today());
+    const date=today(),current=D.currentWeek(date);
     return D.plan.map(w=>{
       const stats=weekStats(w),runs=w.days.filter(d=>d.km>0);
-      const completed=w.to<today()&&runs.length>0&&runs.every(d=>done(d));
+      const completed=w.to<date&&runs.length>0&&runs.every(d=>done(d));
       return {week:w.week,from:w.from,to:w.to,phase:w.phaseName,total:stats.allIn,training:stats.trainingOnly+stats.extra,race:stats.raceKm,
-        status:w.week===current?'current':completed?'completed':w.to<today()?'past':'upcoming'};
+        status:w.week===current?'current':completed?'completed':w.to<date?'past':'upcoming'};
     });
   }
   function biggerPicture(){
     const p=D.weekProgress(today(),state.done,modelOptions());
-    return `<section class="panel bigger-picture">${panelHead('The bigger picture','reports','Explore arc')}${volumeChart(false)}<p class="caption">${p?`Current W${p.week} · ${fmt(p.markedMain)} / ${fmt(p.plannedMain)} km main distance manually marked done.`:'No current campaign week.'} Bars show planned mileage, including preparation. Marks are self-reports, not measured activity.</p></section>`;
+    return `<section class="panel bigger-picture">${panelHead('The bigger picture','performance','Explore progression')}${volumeChart(false)}<p class="caption">${p?`Current W${p.week} · ${fmt(p.markedMain)} / ${fmt(p.plannedMain)} km main distance manually marked done.`:'No current campaign week.'} Bars show planned mileage, including preparation. Marks are self-reports, not measured activity.</p></section>`;
   }
   function groupedSegments(segments){
-    const groups=[];
+    const groups=new Map();
     for(const segment of segments){
-      const label=segment.label.replace(/ · \d+\/\d+$/,'');
-      const key=JSON.stringify([label,segment.kind,segment.basis,segment.km,segment.seconds,segment.pace,segment.zone,segment.rpe,segment.extra,segment.purposeful,segment.projected,segment.estimatedPrescription]);
-      const group=groups.find(g=>g.key===key);
+      const label=segment.label.replace(/(?: · | )\d+\/\d+$/,'');
+      const key=JSON.stringify([label,segment.kind,segment.basis,segment.km,segment.seconds,segment.pace,segment.zone,segment.rpe,segment.hr,segment.hrBelow,segment.extra,segment.purposeful,segment.projected,segment.estimatedPrescription]);
+      const group=groups.get(key);
       if(group){group.count++;group.totalKm+=segment.km;group.totalSeconds+=segment.seconds;}
-      else groups.push({...segment,label,key,count:1,totalKm:segment.km,totalSeconds:segment.seconds});
+      else groups.set(key,{...segment,label,count:1,totalKm:segment.km,totalSeconds:segment.seconds});
     }
-    return groups;
+    return [...groups.values()];
   }
   function repeatBlockSummary(groups){
     const work=groups.filter(g=>g.purposeful),jogs=groups.filter(g=>g.kind==='jog');
@@ -66,32 +90,60 @@
     if(j.count!==w.count-1||j.count<1)return '';
     return `${j.count} × (${prescription(w)} work + ${prescription(j)} easy jog), then ${prescription(w)} final work. Finish on work; no extra between-rep jog.`;
   }
-  function segmentDetails(d){
+  const segmentPhase=g=>g.kind==='warmup'||g.label.startsWith('Easy lead-in')?'preparation':g.kind==='cooldown'?'recovery':'execution';
+  const segmentHeartRate=g=>g.hrBelow?'Keep HR below '+g.hrBelow+' bpm':g.hr?g.hr.join('–')+' bpm coaching guide':g.zone?`Z${g.zone} · ${D.zones()[g.zone-1].low}–${D.zones()[g.zone-1].high} bpm reference`:['aerobicInterval','interval'].includes(g.kind)?'Z4–Z5 may occur late; do not chase HR':g.kind==='goal'?'Z3–Z4 may occur; effort first':g.kind==='stride'?'HR lags; no target to chase':'Race effort; no fixed HR-zone target';
+  const recoveryCheck='Notice unusual fatigue, poor sleep, persistent soreness, illness, worsening pain, and changes in effort or resting HR. One number cannot diagnose overtraining. Rest or reduce the next session when several signals worsen.';
+  function runningInstructions(d,context){
+    const cue=d.date>=D.progressiveFrom&&['tempo','aerobicInterval'].includes(d.target)?D.targetFor(d,context).cue:null;
+    return {
+      preparation:d.warmupStrides?'Jog easily, add dynamic leg swings, and include three relaxed strides within the warm-up distance.':d.warmupKm?'Run easily, then add comfortable dynamic mobility.':'Start gently; no extra running is prescribed.',
+      execution:[
+        cue||(d.work?'Keep the work repeatable; shorten or run easy if recovery slips.':d.strides?'4 × 15 seconds relaxed strides, with full easy recovery between.':'Follow the prescribed distance at controlled effort.'),
+        d.type==='longRun'&&!d.progressive&&d.date<=D.races.primary.date?'Keep conversational effort; shorten to about 120–130 minutes if needed.':'',
+        d.target==='goal'?'Goal pace is conditional on supporting training and race evidence.':'',
+        d.type==='longRun'&&d.work?'The HM blocks are optional; replace with easy running if needed.':''
+      ].filter(Boolean).join(' '),
+      recovery:(d.cooldownKm?'Walk afterward if comfortable. ':'')+'Gentle mobility afterward is optional; avoid forcing a stretch. Drink to thirst and eat a normal recovery meal.'+
+        (d.km>=10?' For prolonged running around 90 minutes or longer, practice 30–60 g carbohydrate/hour with familiar food or gels; start early and spread intake.':'')
+    };
+  }
+  const nonRunningInstruction=(d,kind)=>kind==='warmup'
+    ?(d.type==='race'&&d.km>8?'5–8 minutes comfortable walking and gentle mobility; avoid an extra run.':'5 minutes progressive walking and gentle mobility.')
+    :'5–10 minutes if comfortable.';
+  function segmentDetails(d,context){
     const s=session(d),groups=groupedSegments(s.segments);
-    const preparation=groups.filter(g=>g.kind==='warmup'||g.label.startsWith('Easy lead-in'));
-    const recovery=groups.filter(g=>g.kind==='cooldown');
-    const execution=groups.filter(g=>!preparation.includes(g)&&!recovery.includes(g));
-    const reference=g=>g.zone?`Z${g.zone} · ${D.zones()[g.zone-1].low}–${D.zones()[g.zone-1].high} bpm reference`:['aerobicInterval','interval'].includes(g.kind)?'Z4–Z5 may occur late; do not chase HR':g.kind==='goal'?'Z3–Z4 may occur; effort first':g.kind==='stride'?'HR lags; no target to chase':'Race effort; no fixed HR-zone target';
+    const instructions=runningInstructions(d,context);
+    const preparation=groups.filter(g=>segmentPhase(g)==='preparation');
+    const recovery=groups.filter(g=>segmentPhase(g)==='recovery');
+    const execution=groups.filter(g=>segmentPhase(g)==='execution');
     const row=g=>{
-      if(!g.pace)return `<li class="guidance-row nonrunning"><strong>${esc(g.kind==='warmup'?'Walking & mobility':'Easy walking afterward')}</strong><p>${g.kind==='warmup'?(d.type==='race'&&d.km>8?'5–8 minutes comfortable walking and gentle mobility; avoid an extra run.':'5 minutes progressive walking and gentle mobility.'):'5–10 minutes if comfortable.'} Not running mileage.</p></li>`;
+      if(g.basis==='included-in-easy-remainder')return `<li class="guidance-row nonrunning"><strong>${esc(g.label)}</strong><p>Downhill recovery is included in the estimated easy distance and time.</p></li>`;
+      if(!g.pace)return `<li class="guidance-row nonrunning"><strong>${esc(g.kind==='warmup'?'Walking & mobility':'Easy walking afterward')}</strong><p>${nonRunningInstruction(d,g.kind)} Not running mileage.</p></li>`;
       const prescription=g.basis==='time'?duration(g.seconds):fmt(g.km)+' km';
-      const title=g.kind==='jog'?'Easy jog between work reps':g.label;
-      return `<li class="guidance-row ${g.purposeful?'work-block':''}" data-segment-count="${g.count}"><div class="guidance-row-title"><strong>${g.count>1?g.count+' × ':''}${prescription} <span>${esc(title)}</span></strong>${g.projected?'<span class="pill coral">Scenario</span>':''}</div><p class="guidance-target">${pace(g.pace[0])}${g.pace[0]===g.pace[1]?'':'–'+pace(g.pace[1])} /km · RPE ${esc(g.rpe.replace(' / 10',''))} / 10</p><p class="guidance-reference">${esc(reference(g))}</p><small>${g.basis==='time'?'≈'+fmt(g.km)+' km each · ':''}${fmt(D.round(g.totalKm))} km ${g.count>1?'across this block':g.extra?'additional to main':'inside main'}${g.estimatedPrescription?' · illustrative estimate; full comfortable recovery governs execution':''}</small></li>`;
+      const title=g.kind==='jog'&&g.label!=='Easy jog between blocks'?'Easy jog between work reps':g.label;
+      return `<li class="guidance-row ${g.purposeful?'work-block':''}" data-segment-count="${g.count}"><div class="guidance-row-title"><strong>${g.count>1?g.count+' × ':''}${prescription} <span>${esc(title)}</span></strong>${g.projected?'<span class="pill coral">Phase target</span>':''}</div><p class="guidance-target">${pace(g.pace[0])}${g.pace[0]===g.pace[1]?'':'–'+pace(g.pace[1])} /km · ${esc(g.rpe.includes('/ 10')?'RPE '+g.rpe:g.rpe)}</p><p class="guidance-reference">${esc(segmentHeartRate(g))}</p><small>${g.basis==='time'?'≈'+fmt(g.km)+' km each · ':''}${fmt(D.round(g.totalKm))} km ${g.count>1?'across this block':g.extra?'additional to main':'inside main'}${g.estimatedPrescription?' · illustrative estimate; full comfortable recovery governs execution':''}</small></li>`;
     };
     const repeated=execution.filter(g=>g.purposeful||g.kind==='jog'),remainder=execution.filter(g=>!repeated.includes(g));
-    const blockSummary=repeatBlockSummary(repeated);
+    const blockSummary=repeatBlockSummary(repeated.filter(g=>g.pace));
     const executionRows=blockSummary?`<div class="repeat-block"><p class="repeat-structure">${blockSummary}</p><ul>${repeated.map(row).join('')}</ul></div><ul>${remainder.map(row).join('')}</ul>`:`<ul>${execution.map(row).join('')}</ul>`;
-    const structure=blockSummary?'':d.work?`${d.work.reps} × ${d.work.workKm?fmt(d.work.workKm)+' km':duration(d.work.minutes*60)} work, with ${d.work.recovery} min easy jog between (${d.work.reps-1} recoveries).`:d.strides?'4 × 15 seconds relaxed strides, with full easy recovery between.':'Follow the prescribed distance at controlled effort.';
-    return `<section class="running-guidance" aria-labelledby="running-guidance-title"><div class="guidance-heading"><h3 id="running-guidance-title">Preparation, Execution & Recovery</h3><span class="mini-label">${s.segments.some(x=>x.projected)?'Conditional projected targets':'Baseline targets'}</span></div><section class="protocol guidance-phase" data-phase="preparation"><div class="protocol-heading"><span class="protocol-number">01</span><h3>Preparation</h3></div><p class="guidance-intro">${d.warmupKm?'Run easily, then add comfortable dynamic mobility.':'Start gently; no extra running is prescribed.'}</p><ul>${preparation.map(row).join('')}</ul></section><section class="protocol guidance-phase" data-phase="execution"><div class="protocol-heading"><span class="protocol-number">02</span><h3>Execution</h3></div><p class="guidance-intro">${structure} ${d.work?'Keep the work repeatable; shorten or run easy if recovery slips.':''}${d.type==='longRun'?' Keep conversational effort; shorten to about 120–130 minutes if needed.':''}${d.target==='goal'?' Goal pace is conditional on supporting training and race evidence.':''}${d.type==='longRun'&&d.work?' The HM blocks are optional; replace with easy running if needed.':''}</p>${d.type==='race'||d.type==='recovery'||d.type==='longRun'&&!d.work?`<p class="guidance-intro">${esc(d.note||target(d).cue)}</p>`:''}${executionRows}</section><section class="protocol guidance-phase" data-phase="recovery"><div class="protocol-heading"><span class="protocol-number">03</span><h3>Recovery</h3></div><ul>${recovery.map(row).join('')}</ul><p class="guidance-intro">${d.cooldownKm?'Walk afterward if comfortable. ':''}Gentle mobility afterward is optional; avoid forcing a stretch. Drink to thirst and eat a normal recovery meal.${d.km>=10?' For prolonged running around 90 minutes or longer, practice 30–60 g carbohydrate/hour with familiar food or gels; start early and spread intake.':''}</p></section><div class="guidance-total"><strong>${fmt(D.round(s.allInKm))} km total planned</strong><span>${fmt(D.round(s.mainKm))} km main + ${fmt(D.round(s.extraKm))} km preparation · ≈${s.allInMinutes} min running</span></div><details class="guidance-notes"><summary>Coaching notes & calculation details</summary><p>${esc(d.note||target(d).cue)}</p>${d.strides?'<p>Stride estimates use the original illustrative 5:00/km and estimated 90-sec easy recoveries. Extend comfortable recovery or skip strides; these are not measured values.</p>':''}<p>Timed distance = seconds ÷ midpoint seconds/km. Full-precision segments are retained; totals round once to 4 decimals. Walking, mobility and strength are excluded. HR bands are effort references, not measured thresholds.</p></details></section>`;
-  }
-  function modelReport(){
-    const context=modelOptions(),sc=D.paceScenario(31,context);
-    return `<section class="panel section-space"><div class="panel-header"><h2>Projected training scenario</h2><span class="pill coral">NOT VERIFIED FITNESS</span></div><p class="caption">Baseline is the default. Explicitly select the projected scenario to explore future paces. Consistent completion, normal recovery and tolerance are assumptions, not facts inferred from done marks. Weekly summaries are self-reported, not measured per-run telemetry; new verified PBs update the evidence, not proof that you tolerate faster training. Do not combine a mileage increase with faster scenario paces; first tolerate the revised baseline and hold volume before considering intensity.</p><details><summary>Method, assumptions & all 31 weeks</summary><p class="caption">PB Riegel HM equivalents are ${sc.baselineHM?duration(sc.baselineHM):'unavailable'} at their midpoint, with unequal endurance evidence. The scenario ceiling is the smaller of the faster PB’s gap to two hours and a 3% coaching guardrail (not a validated safety threshold): ${(sc.ceiling*100).toFixed(2)}%. Remaining non-recovery build-week running minutes weight a smooth cumulative curve, not fixed seconds per week. Cutbacks, races and post-race weeks add no adaptation credit; taper holds the last level. No HR boundaries, recovery/preparation pace or goal/race prescriptions accelerate. Restarting the scenario anchors it to today. Training target selection is a coaching illustration, not a physiological prediction.</p><div class="table-wrap"><table><caption>Scenario week-end pace examples · min/km. Baseline for past dates or marked days; races and goal practice unchanged. No new PB is assumed.</caption><thead><tr><th scope="col">Week</th><th scope="col">Easy / Long</th><th scope="col">Steady</th><th scope="col">Tempo</th><th scope="col">3–4 min reps</th><th scope="col">Short reps</th><th scope="col">HM practice</th></tr></thead><tbody>${D.plan.map(w=>`<tr><th scope="row">W${w.week}${w.recovery?' · lower load':''}</th>${['easy','steady','tempo','aerobicInterval','interval','goal'].map(key=>{const t=D.targetFor({date:w.to,id:w.to,type:key,target:key},{...context,mode:'projected'});return `<td>${pace(t.pace[0])}–${pace(t.pace[1])}${t.projected?'*':''}</td>`;}).join('')}</tr>`).join('')}</tbody></table></div><p class="caption">* Conditional scenario only. Fartlek uses its prescribed steady/tempo target. Easy/long remain conversational or slower, recovery remains 7:15–8:00/km or slower; short reps are not a command to chase near-max HR. Fixed-distance budgets stay unchanged as timed-block and easy-remainder estimates recalculate. Review actual effort, pain, fatigue and new race evidence before adopting faster paces. <a class="text-link" target="_blank" rel="noopener noreferrer" href="https://www.ntnu.edu/cerg/advice">Interval effort guidance ↗</a></p></details></section>`;
+    const structure=!blockSummary&&d.work?`${d.work.reps} × ${d.work.workKm?fmt(d.work.workKm)+' km':duration(d.work.minutes*60)} work, with ${d.work.recovery} min easy jog between (${d.work.reps-1} recoveries).`:'';
+    const weekNumber=D.currentWeek(d.date);
+    const showExecutionNote=d.alternative||d.checkpoint||d.type==='race'||d.type==='recovery'||
+      (d.type==='longRun'&&!d.work)||D.planReview?.travelWeeks.includes(weekNumber)||weekNumber===D.planReview?.returnWeek;
+    const note=esc(d.note||target(d).cue);
+    return `<section class="running-guidance" aria-labelledby="running-guidance-title"><div class="guidance-heading"><h3 id="running-guidance-title">Preparation, Execution & Recovery</h3><span class="mini-label">${s.segments.some(x=>x.projected)?'Progressive phase targets':'Workout prescription'}</span></div><section class="protocol guidance-phase" data-phase="preparation"><div class="protocol-heading"><span class="protocol-number">01</span><h3>Preparation</h3></div><p class="guidance-intro">${instructions.preparation}</p><ul>${preparation.map(row).join('')}</ul></section><section class="protocol guidance-phase" data-phase="execution"><div class="protocol-heading"><span class="protocol-number">02</span><h3>Execution</h3></div><p class="guidance-intro">${structure} ${instructions.execution}</p>${showExecutionNote?`<p class="guidance-intro">${note}</p>`:''}${executionRows}</section><section class="protocol guidance-phase" data-phase="recovery"><div class="protocol-heading"><span class="protocol-number">03</span><h3>Recovery</h3></div><ul>${recovery.map(row).join('')}</ul><p class="guidance-intro">${instructions.recovery}</p></section><div class="guidance-total"><strong>${fmt(D.round(s.allInKm))} km total planned</strong><span>${fmt(D.round(s.mainKm))} km main + ${fmt(D.round(s.extraKm))} km preparation · ≈${s.allInMinutes} min running</span></div><details class="guidance-notes"><summary>Coaching notes & calculation details</summary>${showExecutionNote?'':'<p>'+note+'</p>'}${d.strides?'<p>Stride estimates use the original illustrative 5:00/km and estimated 90-sec easy recoveries. Extend comfortable recovery or skip strides; these are not measured values.</p>':''}<p>Timed distance = seconds ÷ midpoint seconds/km. Full-precision segments are retained; totals round once to 4 decimals. Walking, mobility and strength are excluded. HR bands are effort references, not measured thresholds.</p></details></section>`;
   }
   const target=d=>D.targetFor(d,modelOptions());
-  const paceLabel=d=>d.type==='race'?(d.raceId==='north-shore'?`${pace(D.races.primary.targetPace[0])}–${pace(D.races.primary.targetPace[1])} /km*`:d.pace?`${pace(d.pace[0])}–${pace(d.pace[1])} /km*`:'Current effort'):d.km?`${pace(target(d).pace[0])}–${pace(target(d).pace[1])} /km`:d.type==='strength'?'Technique first':'Recovery day';
-  const displayPace=d=>(target(d).projected?'Scenario · ':'')+(d.type==='longRun'&&d.qualityKm?'Easy + HM blocks':d.work?`${pace(target(d).pace[0])}–${pace(target(d).pace[1])} /km blocks`:paceLabel(d));
-  const heading=(k,title,sub,actions='')=>`<div class="page-heading"><div><span class="eyebrow">${esc(k)}</span><h1>${esc(title)}</h1>${sub?`<p>${esc(sub)}</p>`:''}</div>${actions?`<div class="page-actions">${actions}</div>`:''}</div>`;
+  function displayPace(d){
+    if(!d.km)return d.strength?'Technique first':'Recovery day';
+    if(d.type==='race')return d.pace?D.formatPaceRange(d.pace)+' /km':'Current effort';
+    const t=target(d);
+    if(d.type==='longRun'&&d.qualityKm)return 'Easy + prescribed finish';
+    const workBlocks=d.work||d.v2Steps?.some(step=>step.purposeful&&step.kind!=='stride');
+    const range=D.formatPaceRange(t.pace)+' /km';
+    return (t.projected?'Phase target · ':'')+range+(workBlocks?' for work blocks':'');
+  }
+  const heading=(k,title,sub,actions='')=>`<div class="page-heading"><div>${k?`<span class="eyebrow">${esc(k)}</span>`:''}<h1>${esc(title)}</h1>${sub?`<p>${esc(sub)}</p>`:''}</div>${actions?`<div class="page-actions">${actions}</div>`:''}</div>`;
   const panelHead=(title,link='',text='View all')=>`<div class="panel-header"><h2>${title}</h2>${link?`<a class="text-link" href="#${link}">${text} ${icon('arrow')}</a>`:''}</div>`;
   const notice=(text)=>`<div class="notice">${icon('info')}<p>${text}</p></div>`;
   const stat=(value,label,sub='')=>`<div class="stat-box"><strong>${value}</strong><span>${label}</span>${sub?`<small>${sub}</small>`:''}</div>`;
@@ -101,15 +153,15 @@
   function nav(){
     if(renderedNavRoute!==state.route){
     $('#desktop-nav').innerHTML=Object.keys(labels).filter(k=>k!=='more').map(k=>`<a href="#${k}" class="side-link ${state.route===k?'active':''}" ${state.route===k?'aria-current="page"':''}>${icon(k)}<span>${labels[k]}</span></a>`).join('');
-    const mobile=[['home','Home'],['calendar','Calendar'],['workouts','Workouts'],['reports','Insights'],['more','More']];
-    $('#mobile-nav').innerHTML=mobile.map(([k,label])=>{const active=state.route===k||(k==='more'&&['zones','strength','athlete','performance','settings'].includes(state.route));return `<a href="#${k}" class="bottom-link ${active?'active':''}" ${active?'aria-current="page"':''}>${icon(k)}<span>${label}</span></a>`;}).join('');
+    const mobile=[['home','Home'],['calendar','Calendar'],['workouts','Workouts'],['performance','Analytics'],['more','More']];
+    $('#mobile-nav').innerHTML=mobile.map(([k,label])=>{const active=state.route===k||(k==='more'&&['zones','strength','athlete','settings'].includes(state.route));return `<a href="#${k}" class="bottom-link ${active?'active':''}" ${active?'aria-current="page"':''}>${icon(k)}<span>${label}</span></a>`;}).join('');
     renderedNavRoute=state.route;
     }
     $('#breadcrumb').textContent=labels[state.route].toUpperCase();
     const primary=primaryRace();
     $('.sidebar-race>span:not(.eyebrow)').textContent=primary.name+' · '+date(primary.date,{month:'short',day:'numeric',year:'numeric'})+' · '+fmt(primary.km)+' km';
   }
-  function weekControls(){return `<div class="week-toolbar"><button class="icon-button" data-action="step" data-delta="-1" aria-label="Previous week" ${state.week===1?'disabled':''}>${icon('left')}</button><span>W${state.week}</span><button class="icon-button" data-action="step" data-delta="1" aria-label="Next week" ${state.week===31?'disabled':''}>${icon('chevron')}</button></div>`;}
+  function weekControls(){return `<div class="week-toolbar"><button class="icon-button" data-action="step" data-delta="-1" aria-label="Previous week" ${state.week===1?'disabled':''}>${icon('left')}</button><span>W${state.week}</span><button class="icon-button" data-action="step" data-delta="1" aria-label="Next week" ${state.week===D.plan.length?'disabled':''}>${icon('chevron')}</button></div>`;}
   function workoutRow(d,showDate=false){
     const meta=showDate?date(d.date,{weekday:'short',month:'short',day:'numeric'}):`${d.day} · ${date(d.date)}`;
     const end=d.km?`${fmt(D.round(session(d).allInKm))} <small>km total</small>`:d.strength?`${D.strength[d.strength].minutes}<small>min · strength</small>`:`Rest<small>No running</small>`;
@@ -117,7 +169,7 @@
   }
   function volumeChart(wide=false){
     const series=arcData(),current=D.currentWeek(today());
-    const inspected=state.arcWeek||current||(today()<D.plan[0].from?1:31),selected=series[inspected-1];
+    const inspected=state.arcWeek||current||(today()<D.plan[0].from?1:D.plan.length),selected=series[inspected-1];
     const width=wide?860:440,height=170,pad=25,base=140,plot=width-pad-8,bar=plot/series.length;
     const maximum=Math.max(10,Math.ceil(Math.max(...series.map(w=>w.total))/10)*10),scale=112/maximum;
     const statusText={current:'Current week',completed:'All runs marked done',past:'Past · not fully marked',upcoming:'Upcoming'};
@@ -125,57 +177,74 @@
       const x=pad+i*bar+1,h=w.training*scale,r=w.race*scale;
       return `<g data-arc-week="${w.week}" data-arc-km="${w.total}" class="arc-week arc-${w.status}"><title>W${w.week} · ${w.phase} · ${fmt(w.total)} km planned · ${statusText[w.status]}</title><rect class="arc-bar" x="${x}" y="${base-h}" width="${Math.max(2,bar-3)}" height="${h}" rx="2"/>${r?`<rect class="arc-race" x="${x}" y="${base-h-r}" width="${Math.max(2,bar-3)}" height="${r}" rx="2"/>`:''}${w.week===inspected?`<rect class="arc-inspected" x="${x-1}" y="${base-h-r-4}" width="${Math.max(2,bar-1)}" height="${h+r+7}" rx="3"/>`:''}${w.status==='current'?`<path class="arc-current-marker" d="M${x+(bar-3)/2} ${base+5}l-3 5h6Z"/>`:''}</g>`;
     }).join('');
-    return `<div class="training-arc"><svg class="chart arc-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="31-week planned running, including warm-up/cool-down. Current week ${current||'outside campaign'}. Inspect weeks with the accessible slider below. Fully marked weeks are self-reports, not measured mileage.">${[0,maximum/2,maximum].map(n=>`<line class="chart-grid" x1="${pad}" y1="${base-n*scale}" x2="${width-5}" y2="${base-n*scale}"/><text x="0" y="${base-n*scale+4}">${n}</text>`).join('')}${bars}${[1,8,16,24,31].map(n=>`<text x="${pad+(n-1)*bar}" y="166">W${n}</text>`).join('')}</svg><div class="arc-legend"><span><i class="arc-dot complete"></i>Marked complete</span><span><i class="arc-dot past"></i>Past</span><span><i class="arc-dot current"></i>Current</span><span><i class="arc-dot upcoming"></i>Upcoming</span><span><i class="arc-dot race"></i>Race km</span></div><label class="arc-slider-label" for="arc-week-slider">Inspect week <strong>W${inspected}</strong></label><input class="arc-slider" id="arc-week-slider" type="range" min="1" max="31" step="1" value="${inspected}" aria-valuetext="Week ${inspected}, ${selected.phase}, ${fmt(selected.total)} km planned, ${statusText[selected.status]}"><div class="arc-detail" aria-live="polite"><div><strong>W${inspected} · ${selected.phase}</strong><span>${date(selected.from)}–${date(selected.to)} · ${statusText[selected.status]}</span></div><strong>${fmt(selected.total)} <small>km</small></strong></div><div class="arc-actions"><button class="text-link plain-button" data-action="arc-current">${current?'Current week':'Campaign boundary'}</button><button class="text-link plain-button" data-action="select-week" data-week="${inspected}">Open week ${icon('arrow')}</button></div></div>`;
+    return `<div class="training-arc"><svg class="chart arc-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${D.plan.length}-week planned running, including warm-up/cool-down. Current week ${current||'outside campaign'}. Inspect weeks with the accessible slider below. Fully marked weeks are self-reports, not measured mileage.">${[0,maximum/2,maximum].map(n=>`<line class="chart-grid" x1="${pad}" y1="${base-n*scale}" x2="${width-5}" y2="${base-n*scale}"/><text x="0" y="${base-n*scale+4}">${n}</text>`).join('')}${bars}${[1,10,20,31,40,series.length].map(n=>`<text x="${pad+(n-1)*bar}" y="166">W${n}</text>`).join('')}</svg><div class="arc-legend"><span><i class="arc-dot complete"></i>Marked complete</span><span><i class="arc-dot past"></i>Past</span><span><i class="arc-dot current"></i>Current</span><span><i class="arc-dot upcoming"></i>Upcoming</span><span><i class="arc-dot race"></i>Race km</span></div><label class="arc-slider-label" for="arc-week-slider">Inspect week <strong>W${inspected}</strong></label><input class="arc-slider" id="arc-week-slider" type="range" min="1" max="${series.length}" step="1" value="${inspected}" aria-valuetext="Week ${inspected}, ${selected.phase}, ${fmt(selected.total)} km planned, ${statusText[selected.status]}"><div class="arc-detail" aria-live="polite"><div><strong>W${inspected} · ${selected.phase}</strong><span>${date(selected.from)}–${date(selected.to)} · ${statusText[selected.status]}</span></div><strong>${fmt(selected.total)} <small>km</small></strong></div><div class="arc-actions"><button class="text-link plain-button" data-action="arc-current">${current?'Current week':'Campaign boundary'}</button><button class="text-link plain-button" data-action="select-week" data-week="${inspected}">Open week ${icon('arrow')}</button></div></div>`;
   }
-  function volumeTable(){return `<details><summary>Explore all 31 weekly totals</summary><div class="table-wrap"><table><caption class="caption">Planned running in km. Extra running is additional warm-up/cool-down; walk-only preparation is not counted.</caption><thead><tr><th scope="col">Week</th><th scope="col">Scheduled</th><th scope="col">Extra</th><th scope="col">All-in</th><th scope="col">Training only</th></tr></thead><tbody>${D.plan.map(w=>{const s=weekStats(w);return `<tr><th scope="row"><button class="button secondary" data-action="select-week" data-week="${w.week}">W${w.week}</button></th><td>${fmt(s.scheduled)}</td><td>${fmt(s.extra)}</td><td>${fmt(s.allIn)}</td><td>${fmt(s.trainingOnly)}</td></tr>`;}).join('')}</tbody></table></div></details>`;}
   function renderTodayWorkout(){
     const d=D.workoutOn(today());
-    const header=heading(date(today(),{weekday:'long',month:'long',day:'numeric'}),"Today's Workout",'Your calendar plan · Chicago time',`<a class="button secondary" href="#calendar">Your plan ${icon('arrow')}</a>`);
-    if(!d)return `<section class="today-section" aria-label="Today's workout">${header}<div class="today-empty panel"><h2>${today()<D.plan[0].from?'Your campaign has not started.':'Your campaign has ended.'}</h2><p>No scheduled workout today. The plan runs ${date(D.plan[0].from,{month:'short',day:'numeric',year:'numeric'})}–${date(D.races.primary.date,{month:'short',day:'numeric',year:'numeric'})}. Browse the calendar to review it.</p></div></section>`;
-    const t=target(d),z=t.zone?D.zones()[t.zone-1]:null,extra=(d.warmupKm||0)+(d.cooldownKm||0),strength=d.strength?D.strength[d.strength]:null;
+    const header=heading(date(today(),{weekday:'long',month:'long',day:'numeric'}),"Today's Workout",'Chicago time',`<a class="button secondary" href="#calendar">Your plan ${icon('arrow')}</a>`);
+    if(!d)return `<section class="today-section" aria-label="Today's workout">${header}<div class="today-empty panel"><h2>${today()<D.plan[0].from?'Your campaign has not started.':'Your campaign has ended.'}</h2><p>No scheduled workout today. The plan runs ${date(D.plan[0].from,{month:'short',day:'numeric',year:'numeric'})}–${date(D.plan.at(-1).to,{month:'short',day:'numeric',year:'numeric'})}. Browse the calendar to review it.</p></div></section>`;
+    const t=target(d),z=t.zone?D.zones()[t.zone-1]:null,extra=(d.warmupKm||0)+(d.cooldownKm||0),strength=d.strength?D.strengthFor(d.strength,d.date):null;
     const stats=session(d);
-    const guide=d.km?`${displayPace(d)} · ${d.type==='race'?'controlled race effort':t.rpe+' RPE'}${z&&d.type!=='race'?' · Z'+z.number+' '+z.low+'–'+z.high+' bpm':''}`:strength?'Technique first · leave 2–3 reps in reserve':'Full rest · no running or strength required';
+    const guide=d.km?`${displayPace(d)} · ${d.type==='race'?'controlled race effort':t.rpe+' RPE'}${z&&d.type!=='race'?' · '+(d.date>=D.v2Effective&&z.number===2?D.coaching.operationalZones[2].targetBpm.join('–')+' bpm':d.date>=D.v2Effective&&z.number===1?'below '+D.coaching.operationalZones[1].belowBpm+' bpm':'Z'+z.number+' '+z.low+'–'+z.high+' bpm'):''}`:strength?'Technique first · leave 2–3 reps in reserve':'Full rest · no running or strength required';
     const instruction=d.work?`${d.type==='longRun'?'Optional goal blocks. ':''}${d.work.recovery} min easy jog between repetitions; remaining main distance easy. ${d.leadInKm?'Start the main run with '+fmt(d.leadInKm)+' km easy. ':''}Keep effort controlled; shorten or run easy if recovery is incomplete.`:d.note||strength?.focus||'Recover fully and return when comfortable.';
-    return `<section class="today-section" aria-label="Today's workout">${header}<button type="button" class="today-workout" data-action="workout" data-origin="today" data-id="${d.id}" aria-label="View today's ${esc(d.title)} details"><span class="today-top">${symbol(d)}<span class="today-title"><span class="eyebrow">${done(d)?'MANUALLY MARKED DONE':'SCHEDULED TODAY'}</span><strong>${esc(d.title)}</strong></span><span class="today-arrow" aria-hidden="true">↗</span></span>${badges(d)}<span class="today-metrics">${d.km?`<strong>${fmt(D.round(stats.allInKm))} <small>km total planned</small></strong><span>≈${stats.allInMinutes} min running${extra?' incl. preparation':''}<small>${fmt(d.km)} km main + ${fmt(extra)} km preparation</small></span>`:strength?`<strong>≈${strength.minutes} <small>min strength</small></strong>`:'<strong>Recovery is the workout.</strong>'}</span><span class="today-guide">${esc(guide)}</span><span class="today-instructions">${esc(instruction)}</span>${d.work?`<span class="today-preparation">Warm-up ${fmt(d.warmupKm||0)} km + cool-down ${fmt(d.cooldownKm||0)} km additional; dynamic mobility after easy running.${d.work.format==='norwegian-style'?' Controlled 4×4 adaptation; no HR target to chase.':''}</span>`:''}${strength?`<span class="today-strength"><strong>${d.km?'+ ':''}${esc(strength.name)}${d.km?' · ≈'+strength.minutes+' min additional':''}</strong><span>${strength.exercises.map(([key,sets])=>esc(key)+' · '+esc(sets)).join(' / ')}</span></span>`:''}<span class="today-footer">${d.km?'Duration is a pace-based estimate, not measured activity.':'A plan, not a completion record.'}<strong>View full details ${icon('arrow')}</strong></span></button></section>`;
+    return `<section class="today-section" aria-label="Today's workout">${header}<button type="button" class="today-workout" data-action="workout" data-origin="today" data-id="${d.id}" aria-label="View today's ${esc(d.title)} details"><span class="today-top">${symbol(d)}<span class="today-title"><span class="eyebrow">${done(d)?'MANUALLY MARKED DONE':'PLANNED'}</span><strong>${esc(d.title)}</strong></span><span class="today-arrow" aria-hidden="true">↗</span></span>${badges(d)}<span class="today-metrics">${d.km?`<strong>${fmt(D.round(stats.allInKm))} <small>km total planned</small></strong><span>≈${stats.allInMinutes} min running${extra?' incl. preparation':''}${extra?'<small>'+fmt(d.km)+' km main + '+fmt(extra)+' km preparation</small>':''}</span>`:strength?`<strong>≈${strength.minutes} <small>min strength</small></strong>`:'<strong>Recovery is the workout.</strong>'}</span><span class="today-guide">${esc(guide)}</span><span class="today-instructions">${esc(instruction)}</span>${d.work?`<span class="today-preparation">Warm-up ${fmt(d.warmupKm||0)} km + cool-down ${fmt(d.cooldownKm||0)} km additional; dynamic mobility after easy running.${d.work.format==='norwegian-style'?' Controlled 4×4 adaptation; no HR target to chase.':''}</span>`:''}${strength?`<span class="today-strength"><strong>${d.km?'+ ':''}${esc(strength.name)}${d.km?' · ≈'+strength.minutes+' min additional':''}</strong><span>${strength.exercises.map(([key,sets])=>esc(key)+' · '+esc(sets)).join(' / ')}</span></span>`:''}<span class="today-footer">${d.km?'Duration is a pace-based estimate, not measured activity.':'A plan, not a completion record.'}<strong>View full details ${icon('arrow')}</strong></span></button></section>`;
   }
   const category=id=>D.categories.find(c=>c.id===id);
   const categoryIcon=id=>`<span class="category-icon category-${id}" aria-hidden="true">${icon(category(id).icon)}</span>`;
   const classificationLabel=d=>D.workoutKinds(d).map(k=>category(k.category).name+(k.subtype!==category(k.category).name?' · '+k.subtype:'')).join(' + ');
   function renderMonth(){
-    const cells=D.monthGrid(state.month),monthName=date(state.month+'-01',{month:'long',year:'numeric'});
-    return `<section class="panel month-panel" aria-labelledby="month-heading"><div class="panel-header"><h2 id="month-heading">Your Month, at a Glance</h2><a class="icon-button month-calendar-link" href="#calendar" aria-label="Open full training calendar">${icon('calendar')}</a></div><div class="month-toolbar"><button class="icon-button" data-action="month-step" data-delta="-1" aria-label="Previous month" ${D.shiftMonth(state.month,-1)?'':'disabled'}>${icon('left')}</button><h3 id="month-label" aria-live="polite">${monthName}</h3><button class="icon-button" data-action="month-step" data-delta="1" aria-label="Next month" ${D.shiftMonth(state.month,1)?'':'disabled'}>${icon('chevron')}</button></div><div class="month-scroll" role="group" aria-labelledby="month-label" tabindex="0"><div class="month-weekdays" aria-hidden="true">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(day=>`<span>${day}</span>`).join('')}</div><div class="month-grid">${cells.map(cell=>{
+    const dateToday=today(),cells=D.monthGrid(state.month),monthName=date(state.month+'-01',{month:'long',year:'numeric'});
+    return `<section class="panel month-panel" aria-labelledby="month-heading"><div class="panel-header"><h2 id="month-heading">Monthly calendar</h2><a class="icon-button month-calendar-link" href="#calendar" aria-label="Open full training calendar">${icon('calendar')}</a></div><div class="month-toolbar"><button class="icon-button" data-action="month-step" data-delta="-1" aria-label="Previous month" ${D.shiftMonth(state.month,-1)?'':'disabled'}>${icon('left')}</button><h3 id="month-label" aria-live="polite">${monthName}</h3><button class="icon-button" data-action="month-step" data-delta="1" aria-label="Next month" ${D.shiftMonth(state.month,1)?'':'disabled'}>${icon('chevron')}</button></div><div class="month-scroll" role="group" aria-labelledby="month-label" tabindex="0"><div class="month-weekdays" aria-hidden="true">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(day=>`<span>${day}</span>`).join('')}</div><div class="month-grid">${cells.map(cell=>{
       if(!cell)return '<span class="month-blank" aria-hidden="true"></span>';
-      const d=cell.day,current=cell.date===today(),marked=d&&done(d);
+      const d=cell.day,current=cell.date===dateToday,marked=d&&done(d);
       if(!d)return `<button type="button" data-action="workout" data-origin="month" data-id="${cell.date}" class="month-cell outside-plan ${current?'is-today':''}" ${current?'aria-current="date"':''} aria-label="${date(cell.date,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}; no campaign workout"><span class="month-number">${cell.number}</span><span class="month-no-plan" aria-hidden="true">—</span></button>`;
-      return `<button type="button" class="month-cell ${cell.date===state.selectedDate?'is-selected':''} ${current?'is-today':''} ${marked?'is-done':''}" data-action="workout" data-origin="month" data-id="${d.id}" aria-label="${esc(date(d.date,{weekday:'long',month:'long',day:'numeric',year:'numeric'})+'; '+classificationLabel(d)+(marked?'; manually marked done':'')+(d.id===state.selectedDate?'; selected date':''))}" ${current?'aria-current="date"':''}><span class="month-number">${cell.number}</span><span class="month-type-icons">${cell.categories.map(categoryIcon).join('')}</span>${marked?'<span class="month-done-dot" aria-hidden="true"></span>':''}</button>`;
+      return `<button type="button" class="month-cell ${cell.date===state.selectedDate?'is-selected':''} ${current?'is-today':''} ${marked?'is-done':''}" data-action="workout" data-origin="month" data-id="${d.id}" aria-label="${esc(date(d.date,{weekday:'long',month:'long',day:'numeric',year:'numeric'})+'; '+classificationLabel(d)+(d.checkpoint?'; checkpoint '+d.checkpoint:'')+(marked?'; manually marked done':'')+(d.id===state.selectedDate?'; selected date':''))}" ${current?'aria-current="date"':''}><span class="month-number">${cell.number}</span><span class="month-type-icons">${cell.categories.map(categoryIcon).join('')}${d.checkpoint?icon('flag'):''}</span>${marked?'<span class="month-done-dot" aria-hidden="true"></span>':''}</button>`;
     }).join('')}</div></div><div class="month-legend" aria-label="Workout category legend">${D.categories.map(c=>`<span>${categoryIcon(c.id)}${c.name}</span>`).join('')}</div><div class="month-foot"><span><i class="month-legend-dot"></i> Manually marked done</span><button type="button" class="text-link plain-button" data-action="month-today">This month</button></div><p class="caption">Tap a date for details. Multiple icons share one date-based done mark; blank days are outside the campaign.</p></section>`;
   }
   function renderHome(){
     const w=week(),s=weekStats(w),marked=w.days.filter(d=>d.km&&done(d)).length,percent=Math.round(marked/s.runs*100);
-    const primary=primaryRace(),raceDays=D.countdown(primary);
+    const primary=D.raceCalendar.find(r=>r.id===state.heroRace)||primaryRace(),raceDays=D.countdown(primary);
     const status=D.currentWeek()===w.week?'YOUR CURRENT CHAPTER':D.currentWeek()?'EXPLORING YOUR PLAN':today()<D.plan[0].from?'YOUR CAMPAIGN BEGINS NOVEMBER 2':'CAMPAIGN COMPLETE · REVIEW YOUR PLAN';
     return renderTodayWorkout()+`
-      <div class="hero-layout"><section class="race-hero" aria-label="Race Countdown"><span class="eyebrow">${esc(primary.name.toUpperCase())} · ${date(primary.date,{month:'short',day:'numeric',year:'numeric'}).toUpperCase()}</span><h2 class="hero-title">Your road to<br>something bigger.</h2><p>Train patiently. Recover fully.<br>Build toward your next start.</p><div class="hero-race-row"><div><strong>${primary.cutoffSeconds?duration(primary.cutoffSeconds):fmt(primary.km)+' km'}</strong><small>${primary.cutoffSeconds?'PRIMARY RACE GOAL':'PRIMARY RACE DISTANCE'}</small></div><div class="hero-divider"></div><div><strong>${Math.abs(raceDays)}</strong><small>${raceDays>0?'DAYS TO THE START':raceDays===0?'RACE DAY':'DAYS SINCE RACE'}</small></div></div><a class="button" href="#performance">Race performance & prediction ${icon('arrow')}</a></section>
-      <section class="panel week-summary"><div class="panel-header"><h2>Week ${w.week} of 31</h2><span class="pill green">${w.phaseName}</span></div><span class="eyebrow">${status}</span><div class="week-progress"><div><strong>${marked}<span> / ${s.runs}</span></strong><p>Runs manually marked done</p></div><div class="progress-ring"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="33" fill="none" stroke="#34392d" stroke-width="5"/><circle cx="40" cy="40" r="33" fill="none" stroke="#b8c79c" stroke-width="5" stroke-linecap="round" stroke-dasharray="${percent/100*207.35} 207.35"/></svg><span>${percent}%</span></div></div><div class="stats-three"><div><strong>${fmt(s.scheduled)} <small>km</small></strong><span>Scheduled</span></div><div><strong>${fmt(s.longest)} <small>km</small></strong><span>Longest run</span></div><div><strong>${s.strength}<small> sessions</small></strong><span>Strength & core</span></div></div></section></div>
+      <div class="hero-layout"><section class="race-hero" aria-label="Race Countdown"><span class="eyebrow">${esc(primary.name.toUpperCase())} · ${date(primary.date,{month:'short',day:'numeric',year:'numeric'}).toUpperCase()}</span><h2 class="hero-title">${esc(primary.discipline||primary.name)}</h2><p>${primary.cutoffSeconds?'Goal pace · '+pace(primary.cutoffSeconds/primary.km)+'/km':'Effort-led race'}</p><div class="campaign-tabs" aria-label="Preview a race">${[D.races.primary,D.races.berlin].map(r=>`<button class="button secondary" aria-pressed="${primary.id===r.id}" data-action="hero-race" data-id="${r.id}">${r.campaign}</button>`).join('')}</div><div class="hero-race-row"><div><strong>${primary.cutoffSeconds?duration(primary.cutoffSeconds):fmt(primary.km)+' km'}</strong><small>${primary.cutoffSeconds?'PRIMARY RACE GOAL':'PRIMARY RACE DISTANCE'}</small></div><div class="hero-divider"></div><div><strong>${Math.abs(raceDays)}</strong><small>${raceDays>0?'DAYS TO THE START':raceDays===0?'RACE DAY':'DAYS SINCE RACE'}</small></div></div><a class="button" href="#performance">Performance & analytics ${icon('arrow')}</a></section>
+      <section class="panel week-summary"><div class="panel-header"><h2>Week ${w.week} of ${D.plan.length}</h2><span class="pill green">${w.phaseName}</span></div><span class="eyebrow">${status}</span><div class="week-progress"><div><strong>${marked}<span> / ${s.runs}</span></strong><p>Runs manually marked done</p></div><div class="progress-ring"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="33" fill="none" stroke="#34392d" stroke-width="5"/><circle cx="40" cy="40" r="33" fill="none" stroke="#b8c79c" stroke-width="5" stroke-linecap="round" stroke-dasharray="${percent/100*207.35} 207.35"/></svg><span>${percent}%</span></div></div><div class="stats-three"><div><strong>${fmt(s.scheduled)} <small>km</small></strong><span>Scheduled</span></div><div><strong>${fmt(s.longest)} <small>km</small></strong><span>Longest run</span></div><div><strong>${s.strength}<small> sessions</small></strong><span>Strength & core</span></div></div></section></div>
       <div class="content-grid overview-plan-grid">${renderMonth()}${biggerPicture()}</div>`;
   }
   const badges=d=>`<span class="workout-badges">${D.workoutLabels(d).map(l=>`<span class="workout-badge badge-${l.key}">${l.text}</span>`).join('')}</span>`;
-  function calendarCard(d){const footer=d.km?`<span class="card-km">${fmt(D.round(session(d).allInKm))} <small>km total</small></span>`:`<span class="card-km">${d.strength?D.strength[d.strength].minutes:'—'} <small>${d.strength?'min':'Rest day'}</small></span>`;return `<button class="calendar-card ${d.id===state.selectedDate?'is-selected':''} ${d.date===today()?'today':''}" data-action="workout" data-id="${d.id}"><span class="card-top"><span class="card-day">${date(d.date,{weekday:'long',month:'short',day:'numeric'})}${d.date===today()?' · Today':''}${d.id===state.selectedDate?' · Selected':''}${done(d)?' · ✓ Done':''}</span>${symbol(d)}</span>${badges(d)}<h3>${esc(d.title)}</h3>${raceList().filter(r=>r.date===d.date&&r.id!==d.raceId).map(r=>`<span class="calendar-event">${esc(r.name)} · ${r.id===primaryRace().id?'Primary':'Secondary'} event · schedule needs review</span>`).join('')}<span class="card-bottom">${footer}<span>${esc(d.work?'Pace for work blocks':d.km?'Effort guide':'Focus')}<br>${esc(displayPace(d))}</span></span><span class="card-note">${d.strength&&d.km?'+ '+esc(D.strength[d.strength].name):d.km?fmt(d.km)+' km main + '+fmt((d.warmupKm||0)+(d.cooldownKm||0))+' km preparation':esc(d.type==='strength'?'Form before load · leave 2–3 reps in reserve':'Absorb the work. Come back fresh.')}</span></button>`;}
+  function calendarCard(d){const footer=d.km?`<span class="card-km">${fmt(D.round(session(d).allInKm))} <small>km total</small></span>`:`<span class="card-km">${d.strength?D.strength[d.strength].minutes:'—'} <small>${d.strength?'min':'Rest day'}</small></span>`;return `<button class="calendar-card ${d.id===state.selectedDate?'is-selected':''} ${d.date===today()?'today':''}" data-action="workout" data-id="${d.id}"><span class="card-top"><span class="card-day">${date(d.date,{weekday:'long',month:'short',day:'numeric'})}${d.date===today()?' · Today':''}${d.id===state.selectedDate?' · Selected':''}${done(d)?' · ✓ Done':''}</span>${symbol(d)}</span>${badges(d)}<h3>${d.checkpoint?d.checkpoint+' · ':''}${esc(d.title)}</h3>${raceList().filter(r=>r.date===d.date&&r.id!==d.raceId).map(r=>`<span class="calendar-event">${esc(r.name)} · ${r.role==='primary'?'Primary':'Secondary'} event · schedule needs review</span>`).join('')}<span class="card-bottom">${footer}<span>${esc(d.km?'Effort guide':'Focus')}<br>${esc(displayPace(d))}</span></span><span class="card-note">${d.strength&&d.km?'+ '+esc(D.strength[d.strength].name):d.km?(d.warmupKm||d.cooldownKm?fmt(d.km)+' km main + '+fmt((d.warmupKm||0)+(d.cooldownKm||0))+' km preparation':''):esc(d.type==='strength'?'Form before load · leave 2–3 reps in reserve':'Absorb the work. Come back fresh.')}</span></button>`;}
   function renderCalendar(){
-    const w=week(),s=weekStats(w),filtered=state.phase==='all'?D.plan:D.plan.filter(x=>x.phase===state.phase),prev=D.plan[state.week-2],growth=prev?((s.scheduled/weekStats(prev).scheduled-1)*100):0;
-    return heading('YOUR TRAINING PLAN','One week. One intention.','Monday through Sunday. Build consistency before speed.',`<button class="button secondary" data-action="today">Today</button>`)+`
-      <div class="filter-bar"><label class="field"><span>Training phase</span><select id="phase-select" aria-label="Training phase"><option value="all">All six phases</option>${D.phases.map(p=>`<option value="${p.id}" ${state.phase===p.id?'selected':''}>${p.name} · W${p.from}–${p.to}</option>`).join('')}</select></label><label class="field"><span>Training week</span><select id="week-select" aria-label="Training week">${filtered.map(x=>`<option value="${x.week}" ${x.week===state.week?'selected':''}>Week ${x.week} · ${date(x.from)}–${date(x.to)}</option>`).join('')}</select></label></div>
-      <div id="calendar-swipe"><section class="week-banner"><div><span class="eyebrow">${w.phaseName.toUpperCase()} ${w.recovery?'· LOWER LOAD':''}</span><h2 style="margin-top:8px">Week ${w.week} <span class="muted" style="font-weight:400">/ 31</span></h2><p>${date(w.from,{month:'long',day:'numeric',year:'numeric'})} – ${date(w.to,{month:'long',day:'numeric',year:'numeric'})}</p></div>${weekControls()}</section>
-      <div class="calendar-stats">${stat(`${fmt(s.scheduled)} <small>km</small>`,'Scheduled running',`${s.runs} runs · extra preparation excluded`)}${stat(`${fmt(s.allIn)} <small>km</small>`,'Planned all-in running',`+${fmt(s.extra)} km warm-up/cool-down`)}${stat(`${fmt(s.longest)} <small>km</small>`,'Longest scheduled run',s.raceKm?'Includes race day':'Easy effort first')}${stat(prev?`${growth>0?'+':''}${Math.round(growth)}<small>%</small>`:'—','Scheduled vs. prior plan',w.week===5?'All-in vs. reported W4: +'+(100*(s.allIn/D.trainingEvidence.weeks[3].km-1)).toFixed(1)+'%':w.recovery?'A planned reduction or race week':'10% is a flexible guideline')}</div>
-      ${s.raceKm?`<div class="notice section-space"><p><strong class="accent">Race-week perspective:</strong> ${fmt(s.trainingOnly)} km training + ${fmt(s.raceKm)} km race. Use training-only volume when assessing the taper.</p></div>`:''}
-      <div class="calendar-list section-space">${w.days.map(calendarCard).join('')}</div></div><section class="coach-card week-focus"><div class="coach-heading">${icon('leaf')}<span class="eyebrow">THIS WEEK’S FOCUS</span></div><p>${esc(w.focus)} ${w.week===21?'After the tune-up, build toward the recent pre-race baseline rather than treating this recovery week as a new fitness baseline.':''}</p></section><div class="section-space">${notice('These are prescriptions, not completed logs. If pain alters your stride, illness develops, or fatigue persists, drop the hard session and shorten or skip running. Do not make up missed miles. Review both scheduled and all-in distance before increasing load.')}</div>`;
+    const w=week(),s=weekStats(w),filtered=state.phase==='all'?D.plan:D.plan.filter(x=>x.phase===state.phase);
+    const showFocusFirst=D.planReview.travelWeeks.includes(w.week)||[D.planReview.returnWeek,D.planReview.checkpointWeek].includes(w.week);
+    const focus=`<section class="coach-card week-focus"><h3>${showFocusFirst?w.phaseName:'This week’s focus'}</h3><p>${esc(w.focus)}</p></section>`;
+    return heading('','Training calendar','',`<button class="button secondary" data-action="today">Today</button>`)+`
+      <div class="filter-bar"><label class="field"><span>Training phase</span><select id="phase-select" aria-label="Training phase"><option value="all">All phases</option>${D.phases.map(p=>`<option value="${p.id}" ${state.phase===p.id?'selected':''}>${p.name} · W${p.from}–${p.to}</option>`).join('')}</select></label><label class="field"><span>Training week</span><select id="week-select" aria-label="Training week">${filtered.map(x=>`<option value="${x.week}" ${x.week===state.week?'selected':''}>Week ${x.week} · ${date(x.from)}–${date(x.to)}</option>`).join('')}</select></label></div>
+      <div id="calendar-swipe"><section class="week-banner"><div><span class="eyebrow">${w.phaseName.toUpperCase()} ${w.recovery?'· LOWER LOAD':''}</span><h2 style="margin-top:8px">Week ${w.week} <span class="muted" style="font-weight:400">/ ${D.plan.length}</span></h2><p>${date(w.from,{month:'long',day:'numeric',year:'numeric'})} – ${date(w.to,{month:'long',day:'numeric',year:'numeric'})}</p></div>${weekControls()}</section>
+      <div class="calendar-stats">${stat(`${fmt(s.allIn)} <small>km</small>`,'Planned all-in',s.extra?`Includes ${fmt(s.extra)} km preparation`:'')}${stat(s.runs,'Runs',s.strength?s.strength+' strength sessions':'')}${stat(`≈${s.minutes} <small>min</small>`,'Estimated run time')}${stat(`${fmt(s.longest)} <small>km</small>`,'Longest scheduled run',s.raceKm?'Includes race':'')}</div>
+      ${showFocusFirst?focus:''}
+      ${s.raceKm?`<div class="notice section-space"><p><strong class="accent">Race-week perspective:</strong> ${fmt(s.trainingAllIn??s.allIn)} km outside race day. Race distance: ${fmt(s.raceKm)} km. Race prep is included in the all-in total.</p></div>`:''}
+      <div class="calendar-list section-space">${w.days.map(calendarCard).join('')}</div></div>${showFocusFirst?'':focus}<div class="section-space">${notice('These are prescriptions, not completed logs. If pain alters your stride, illness develops, or fatigue persists, drop the hard session and shorten or skip running. Do not make up missed miles. Review both scheduled and all-in distance before increasing load.')}</div>`;
+  }
+  function workoutMatches(){
+    const pool=state.scope==='all'?days:week().days;
+    const query=state.query.trim().toLowerCase();
+    return pool.filter(day=>{
+      const kinds=D.workoutKinds(day);
+      const matchesType=kinds.some(k=>(state.type==='all'||k.category===state.type)&&(state.subtype==='all'||k.subtype===state.subtype));
+      return matchesType&&(!query||(day.title+' '+classificationLabel(day)).toLowerCase().includes(query));
+    });
+  }
+  function workoutCount(matches){
+    return matches.length+' scheduled '+(matches.length===1?'day':'days');
+  }
+  function workoutResults(matches){
+    return matches.length?matches.map(d=>workoutRow(d,true)).join(''):
+      '<div class="empty">No matching workouts.<br><button class="button secondary" data-action="reset-workouts">Reset filters</button></div>';
   }
   function renderWorkouts(){
-    const pool=state.scope==='all'?days:week().days;
+    const filtered=workoutMatches();
     const subtypes=[...new Set(D.categories.filter(c=>state.type==='all'||c.id===state.type).flatMap(c=>c.subtypes))];
-    const filtered=pool.filter(d=>D.workoutKinds(d).some(k=>(state.type==='all'||k.category===state.type)&&(state.subtype==='all'||k.subtype===state.subtype))&&(d.title+' '+classificationLabel(d)).toLowerCase().includes(state.query.toLowerCase()));
-    return heading('WORKOUT LIBRARY','Know the purpose of every run.','Six clear categories. The original prescription in every detail.')+`
-      <div class="filter-bar"><label class="field grow"><span>Find a workout</span><input aria-label="Find a workout" id="workout-search" type="search" placeholder="Search your plan…" value="${esc(state.query)}"></label><label class="field"><span>Scope</span><select id="scope-select" aria-label="Scope"><option value="week" ${state.scope==='week'?'selected':''}>Selected week · W${state.week}</option><option value="all" ${state.scope==='all'?'selected':''}>All 31 weeks</option></select></label><label class="field"><span>Workout type</span><select id="type-select" aria-label="Workout type"><option value="all">All types</option>${D.categories.map(c=>`<option value="${c.id}" ${state.type===c.id?'selected':''}>${c.name}</option>`).join('')}</select></label><label class="field"><span>Subtype</span><select id="subtype-select" aria-label="Workout subtype"><option value="all">All subtypes</option>${subtypes.map(name=>`<option value="${esc(name)}" ${state.subtype===name?'selected':''}>${esc(name)}</option>`).join('')}</select></label></div><p class="caption" id="workout-count" role="status" aria-live="polite" aria-atomic="true" style="margin:0 0 15px">${filtered.length} scheduled ${filtered.length===1?'day':'days'} · Combined days can match more than one type. Main distance is preserved; displayed totals include running preparation.</p><section class="panel" id="workout-results">${filtered.length?filtered.map(d=>workoutRow(d,true)).join(''):'<div class="empty">No matching workouts. Try another type, subtype, search, or scope.<br><button class="button secondary" data-action="reset-workouts">Reset filters</button></div>'}</section>`;
+    return heading('','Workout library','')+`
+      <div class="filter-bar"><label class="field grow"><span>Find a workout</span><input aria-label="Find a workout" id="workout-search" type="search" placeholder="Search your plan…" value="${esc(state.query)}"></label><label class="field"><span>Scope</span><select id="scope-select" aria-label="Scope"><option value="week" ${state.scope==='week'?'selected':''}>Selected week · W${state.week}</option><option value="all" ${state.scope==='all'?'selected':''}>All ${D.plan.length} weeks</option></select></label><label class="field"><span>Workout type</span><select id="type-select" aria-label="Workout type"><option value="all">All types</option>${D.categories.map(c=>`<option value="${c.id}" ${state.type===c.id?'selected':''}>${c.name}</option>`).join('')}</select></label><label class="field"><span>Subtype</span><select id="subtype-select" aria-label="Workout subtype"><option value="all">All subtypes</option>${subtypes.map(name=>`<option value="${esc(name)}" ${state.subtype===name?'selected':''}>${esc(name)}</option>`).join('')}</select></label></div><p class="caption" id="workout-count" role="status" aria-live="polite" aria-atomic="true" >${workoutCount(filtered)}</p><section class="panel" id="workout-results">${workoutResults(filtered)}</section>`;
   }
   function observedPaceReferences(){
     return `<div class="table-wrap"><table><caption>Bevel observations · reported ${date(D.paceReferences.reportedOn)} · min/km</caption><thead><tr><th scope="col">Zone</th><th scope="col">Average</th><th scope="col">Observed range</th></tr></thead><tbody>${D.paceReferences.zones.map(z=>`<tr><th scope="row">Z${z.zone}</th><td>${pace(z.average)}</td><td>${pace(z.pace[0])}–${pace(z.pace[1])}</td></tr>`).join('')}</tbody></table></div><p class="caption">User-supplied observations, not rigid boundaries or a threshold test. Bevel zone settings and observation conditions were not supplied; these are not calibrated to the app’s HRR bands. Overlapping ranges are preserved. Observations never change with the projected scenario.</p>`;
@@ -185,41 +254,130 @@
   }
   function renderZones(){
     const guides=D.zoneEffortGuides(),colors=['#b2b4a7','#b8c79c','#acbeca','#efa086','#e2b1a6'];
-    return heading('EFFORT, WITH CONTEXT','Your heart. Your rhythm.','Calculated HR references alongside your latest Bevel pace observations.')+`<div class="two-columns"><div class="zone-list">${D.zones().map((z,i)=>{const g=guides[i];return `<section class="zone-row zone-guide" style="--zone-color:${colors[i]}"><span class="zone-number">Z${z.number}</span><div class="zone-guide-body"><div class="zone-guide-heading"><div><h3>${g.name}</h3><p>${z.lowPct}–${z.highPct}% HRR</p></div><div class="hr">${z.low}–${z.high}<small>bpm · rounded reference</small></div></div><div class="zone-guide-pace"><span>${g.observed?'Bevel observed pace range':'Recovery pace · coaching estimate'}</span><strong>${pace(g.pace[0])}–${pace(g.pace[1])}<small> min/km ${g.suffix}</small></strong></div>${g.observed?`<p>Observed average <strong>${pace(g.average)} /km</strong></p>`:''}<p>${g.effort} · coaching effort cue</p><p>${g.purpose}</p></div></section>`;}).join('')}</div><div class="stack"><section class="panel">${panelHead('The calculation')}<div class="metric-grid"><div class="metric"><span>Maximum HR</span><strong>${D.athlete.maxHR}<small> bpm</small></strong></div><div class="metric"><span>Resting HR</span><strong>${D.athlete.restingHR}<small> bpm</small></strong></div></div><div class="formula">HRR = ${D.athlete.maxHR} − ${D.athlete.restingHR} = <strong>${D.athlete.maxHR-D.athlete.restingHR} bpm</strong><br><small>Target HR = resting HR + (% HRR × HR reserve)</small></div><p class="caption">Five equal HRR bands are an app convention, not measured lactate or ventilatory thresholds. Rounded endpoints are shared. Reported LTHR ${D.athlete.lthr} bpm remains separate; no new threshold test was supplied.</p></section><section class="coach-card">${panelHead('Effort first. Pace is context.')}<p>Z2–Z5 show your Bevel observations reported ${date(D.paceReferences.reportedOn)}. Ranges overlap; the Bevel zone configuration and observation conditions were not supplied. They do not recalibrate the app’s HRR bands or demonstrate a new threshold. RPE labels are coaching cues, not measured Bevel RPE.</p><p class="caption">Observed averages stay fixed when you browse weeks or enable the scenario. Settings separately shows date-specific coaching targets from Week 5 onward. Heat, hills, fatigue and sensor lag change HR at a given pace. Slow down or walk when conversational running feels too hard.</p><p class="caption">Z5 is an observation, not a command to reach that HR band. Scheduled 3–4 minute repetitions use the slower ${pace(D.targetsForDate(D.plan[state.week-1].to).aerobicInterval.pace[0])}–${pace(D.targetsForDate(D.plan[state.week-1].to).aerobicInterval.pace[1])}/km guide or slower, RPE 6–7. Never accelerate to chase near-max HR.</p><a class="text-link" href="https://www.hprc-online.org/physical-fitness/training-performance/find-your-target-heart-rate" target="_blank" rel="noopener noreferrer">HRR method ↗</a></section></div></div>`;
+    return heading('','Heart rate zones','')+`<div class="two-columns"><div class="zone-list">${D.zones().map((z,i)=>{const g=guides[i];return `<section class="zone-row zone-guide" style="--zone-color:${colors[i]}"><span class="zone-number">Z${z.number}</span><div class="zone-guide-body"><div class="zone-guide-heading"><div><h3>${g.name}</h3><p>${z.lowPct}–${z.highPct}% HRR</p></div><div class="hr">${z.low}–${z.high}<small>bpm · rounded reference</small></div></div><div class="zone-guide-pace"><span>${g.observed?'Bevel observed pace range':'Recovery pace · coaching estimate'}</span><strong>${pace(g.pace[0])}–${pace(g.pace[1])}<small> min/km ${g.suffix}</small></strong></div>${g.observed?`<p>Observed average <strong>${pace(g.average)} /km</strong></p>`:''}<p>${g.effort} · coaching effort cue</p><p>${g.purpose}</p></div></section>`;}).join('')}</div><div class="stack"><section class="panel">${panelHead('The calculation')}<div class="metric-grid"><div class="metric"><span>Maximum HR</span><strong>${D.athlete.maxHR}<small> bpm</small></strong></div><div class="metric"><span>Resting HR</span><strong>${D.athlete.restingHR}<small> bpm</small></strong></div></div><div class="formula">HRR = ${D.athlete.maxHR} − ${D.athlete.restingHR} = <strong>${D.athlete.maxHR-D.athlete.restingHR} bpm</strong><br><small>Target HR = resting HR + (% HRR × HR reserve)</small></div><p class="caption">Five equal HRR bands are an app convention, not measured lactate or ventilatory thresholds. Rounded endpoints are shared. Practical LT1 is ${D.coaching.lt1} bpm and practical LT2 is ${D.coaching.lt2} bpm. The historical device LTHR of ${D.athlete.lthr} bpm remains in the athlete record.</p></section><section class="coach-card">${panelHead('Effort first. Pace is context.')}<p>Z2–Z5 show your Bevel observations reported ${date(D.paceReferences.reportedOn)}. Ranges overlap; the Bevel zone configuration and observation conditions were not supplied. They do not recalibrate the app’s HRR bands or demonstrate a new threshold. RPE labels are coaching cues, not measured Bevel RPE.</p><p class="caption">Workout Details shows the prescribed effort for each date. Heat, hills, fatigue and sensor lag change HR at a given pace. Slow down or walk when conversational running feels too hard.</p><p class="caption">From Week 6, routine easy effort targets 144–156 bpm. Post-race and Friday recovery jogs stay below 146 bpm. Threshold work follows the prescribed pace and effort, with 181 bpm as a practical reference. On short repetitions, HR lags. Use the listed pace and RPE.</p><a class="text-link" href="https://www.hprc-online.org/physical-fitness/training-performance/find-your-target-heart-rate" target="_blank" rel="noopener noreferrer">HRR method ↗</a></section></div></div>`;
   }
-  function milestones(){return `<div class="milestone"><span class="milestone-index">01</span><div><h3>Build a repeatable routine</h3><p>Comfortable four-run weeks, easy long runs, and normal recovery. Recent weekly totals and normal recovery are self-reported; continued tolerance and daily completion remain to establish.</p><small>Training evidence needed</small></div></div><div class="milestone"><span class="milestone-index">02</span><div><h3>Assess the March 21 tune-up</h3><p>An 8K around 43 minutes is encouraging in a simple model. Wind, course, effort, and endurance all affect interpretation.</p><small>Race result not yet provided</small></div></div><div class="milestone"><span class="milestone-index">03</span><div><h3>Rehearse, then recover</h3><p>By May, look for comfortable 16–19 km long runs and controlled goal-pace blocks, with practiced fueling and recovery within about 48 hours.</p><small>Coaching checkpoints, not pass/fail tests</small></div></div>`;}
-  function renderReports(){
-    const s=weekStats(week()),counts=D.categoryDays(week());
-    return heading('COACH INSIGHTS','Understand the work.','Evidence-informed decisions. Honest expectations. Sustainable progress.')+`<div class="two-columns"><section class="panel">${panelHead('Your 31-week arc')}<div class="volume-total"><strong>${fmt(s.allIn)} <small>km</small></strong><span>total planned · selected week · W${state.week}</span></div>${volumeChart(true)}${volumeTable()}<div class="category-counts" aria-label="Planned days by category">${D.categories.map(c=>`<span>${categoryIcon(c.id)}${c.name}<strong>${counts[c.id]}</strong></span>`).join('')}</div><p class="caption">Planned days by category. Combined days can appear twice; mileage above counts each run once. This is not measured activity or an intensity split.</p></section><section class="panel"><div class="panel-header"><h2>Sub-2 readiness</h2><span class="readiness-tag"><i></i>Not established</span></div><p style="font-size:12px">A plausible goal over this campaign, with progress still to demonstrate. Training prescriptions do not count as evidence of completion.</p>${milestones()}</section></div>
-      <div class="report-grid section-space"><section class="panel report-card"><span class="eyebrow">01 / FITNESS & EFFORT</span><h2>Start where you are.</h2><p>Preserved race history, the HRR model, and clear boundaries between current fitness and a future goal.</p><button class="text-link" data-action="report" data-report="baseline" style="background:none;border:0;text-align:left">Read the fitness analysis ${icon('arrow')}</button></section><section class="panel report-card"><span class="eyebrow">02 / RACE EXECUTION</span><h2>Earn the pace. Then trust it.</h2><p>A controlled 8K assessment and a conditional half-marathon pacing strategy, with room to adjust.</p><button class="text-link" data-action="report" data-report="race" style="background:none;border:0;text-align:left">Open race strategy ${icon('arrow')}</button></section><section class="panel report-card"><span class="eyebrow">03 / FUEL & RECOVER</span><h2>Fuel the full session.</h2><p>Carbohydrate ranges for 56.5 kg, fueling practice, and recovery signals that go beyond a single HR number.</p><button class="text-link" data-action="report" data-report="nutrition" style="background:none;border:0;text-align:left">Explore fueling & recovery ${icon('arrow')}</button></section><section class="panel report-card"><span class="eyebrow">04 / TRAINING DESIGN</span><h2>More purpose. Less pressure.</h2><p>Why volume, hard minutes, long runs, strength placement, and tapering have changed.</p><button class="text-link" data-action="report" data-report="plan" style="background:none;border:0;text-align:left">Read the plan rationale ${icon('arrow')}</button></section></div>
-      <div class="two-columns section-space"><section class="panel">${panelHead('Planned effort mix · W'+state.week)}<div class="distribution" role="img" aria-label="${s.easyPct}% estimated easy scheduled distance, ${100-s.easyPct}% purposeful or race running"><span class="easy" style="width:${s.easyPct}%"></span><span class="fast" style="width:${100-s.easyPct}%"></span></div><div class="distribution-labels"><div><strong>${s.easyPct}%</strong><span>Estimated easy distance</span></div><div style="text-align:right"><strong>${100-s.easyPct}%</strong><span>Purposeful / race distance</span></div></div><p class="caption">Calculated from planned work blocks, including strides. Timed reps use the midpoint of prescribed pace. This is a distance estimate, not measured time in HR zones; optional blocks may be skipped. Extra warm-ups/cool-downs are easy and excluded from this split. Race weeks are not representative of normal training.</p></section><section class="coach-card"><div class="coach-heading">${icon('leaf')}<h3>Adapt the plan to the person.</h3></div><p>If you cannot comfortably absorb a week, repeat or shorten it. After illness or missed running, return below the last tolerated load. Do not chase a percentage, a pace, or missed miles.</p><p class="caption">Recent W3/W4 totals are 28.2/27.2 km, with 10/9 km longest runs and normal reported recovery. Future tolerance, individual-session logs, injury history and later race results remain unknown. There is no automatic diagnosis or readiness score. <a class="text-link" href="#performance">Compare verified race results ↗</a></p></section></div>
-      <section class="panel section-space" id="research">${panelHead('The evidence behind the decisions')}<p class="caption" style="margin-top:0;margin-bottom:17px">Plan review updated ${date(D.paceReferences.reportedOn,{month:'long',day:'numeric',year:'numeric'})}. Research informs the principles; exact weekly distances and checkpoints are coaching choices, not a validated individualized protocol.</p><div class="source-list">${D.sources.map(source=>`<a class="source" href="${source.url}" target="_blank" rel="noopener noreferrer"><strong>${esc(source.title)} ↗</strong><span>${esc(source.author)}</span><p>${esc(source.finding)}</p></a>`).join('')}</div></section>`;
+  function checkpointGuidance(checkpoint){
+    const actual=D.checkpointResult(checkpoint,results());
+    if(checkpoint.campaign==='berlin'){
+      const row=state.weekReviews.find(r=>r.week===checkpoint.week);
+      return '<p>'+esc(checkpoint.success)+'</p><p>'+esc(checkpoint.fallback)+'</p><p class="caption">'+esc(D.berlinCheckOutcome(checkpoint,row))+'</p>';
+    }
+    const preferred=checkpoint.preferred?'<p>'+esc(checkpoint.preferred)+'</p>':'';
+    return '<p>'+esc(checkpoint.success)+'</p>'+preferred+'<p>'+esc(checkpoint.fallback)+'</p>'+
+      (actual?'<p><strong>Logged result · '+raceFinish(actual.seconds)+(actual.effort?' · '+esc(actual.effort):'')+'</strong><br>'+esc(actual.recommendation)+'</p>':'');
   }
   function renderAthlete(){
     const a=D.athlete,h=a.history.find(r=>r.id==='hot-chocolate-2026');
     const metric=(label,value,unit,sub='')=>`<div class="metric"><span>${label}</span><strong>${value}<small> ${unit}</small></strong>${sub?`<small>${sub}</small>`:''}</div>`;
-    return heading('ATHLETE PROFILE','Your starting point matters.','Your historical data stays intact. Your goal has room to evolve.')+`<div class="two-columns"><div class="stack"><section class="panel"><div class="athlete-banner"><span class="avatar">B</span><div><h2>Benz</h2><p>Born August 4, 1989 · ${a.height} cm</p><span class="pill green" style="margin-top:10px">31 weeks · a sustainable build</span></div></div><div class="metric-grid">${metric('Body weight',a.weight,'kg')}${metric('Heart-rate reserve',a.maxHR-a.restingHR,'bpm')}${metric('Maximum HR',a.maxHR,'bpm','Reported baseline')}${metric('Resting HR',a.restingHR,'bpm','Reported baseline')}${metric('Lactate threshold HR',a.lthr,'bpm','Reported; no new test')}${metric('Goal', '&lt;2:00','HM','Aspirational until supported')}</div></section><section class="panel">${panelHead('Current fitness references')}${observedPaceReferences()}<p class="caption">Earlier self-reports (Z2 ${esc(a.current.easy)}, Z3 ${esc(a.current.steady)}) remain historical context, superseded by the Bevel observations above. Race history is unchanged. Reported recent totals are 28.2/27.2 km with 10/9 km longest runs and normal recovery. Individual-session logs, preparation split and injury history were not supplied.</p>${trainingEvidenceDetails()}<p class="caption">Week summaries stay separate from calendar marks.</p></section></div><div class="stack"><section class="panel">${panelHead('The work you’ve already done')}${results().map(r=>`<div class="history-row"><span class="history-distance">${esc(r.label||fmt(r.km)+'K')}</span><div><h3>${esc(r.name)}</h3><p>${date(r.date,{month:'short',day:'numeric',year:'numeric'})} · ${r.km.toFixed(2)} km</p></div><div class="history-time">${duration(r.seconds)}<small>${esc(r.pace||'Not supplied')} /km reported</small></div></div>`).join('')}<details><summary>View the full 15K telemetry</summary><div class="table-wrap"><table><tbody>${[['Best pace',h.bestPace+' /km'],['Average / max HR',h.avgHR+' / '+h.maxHR+' bpm'],['Average cadence',h.cadence+' spm'],['Average power',h.power+' W'],['Ground contact time',h.contact+' ms']].map(([k,v])=>`<tr><th scope="row">${k}</th><td>${v}</td></tr>`).join('')}</tbody></table></div><p class="caption">No universal cadence or ground-contact target is imposed. These are historical observations, not deficits to fix.</p></details></section><section class="coach-card"><div class="coach-heading">${icon('flag')}<h3>Coached campaign goal.</h3></div><p>Complete the ${D.races.primary.name} half marathon on ${date(D.races.primary.date,{month:'long',day:'numeric',year:'numeric'})} in under two hours. The old sub-1:56 target is retired.</p><p style="margin-top:13px">Exact 2-hour cutoff: <strong>${(7200/D.races.primary.km/60).toFixed(4)} min/km</strong> (${pace(7200/D.races.primary.km)} rounded). A conditional 5:38–5:40/km plan provides a little margin.</p></section><section class="panel">${panelHead('Completion marks stay in this browser')}<p style="font-size:12px">Optional done marks are stored only in this browser. They are self-reported completion, not measured activity, and are not synced or sent anywhere. On a published site, the athlete profile and training plan are visible to visitors. ${storageAvailable?'Export a copy to keep a backup.':'Storage is unavailable; marks last only for this open page.'}</p><button class="button secondary section-space" data-action="export">${icon('download')}Export completion marks</button><p class="caption">The original application and documentation are preserved in the local archive folder. No account or connection is required.</p></section></div></div>`;
+    return heading('','Athlete profile','')+`<div class="two-columns"><div class="stack"><section class="panel"><div class="athlete-banner"><span class="avatar">B</span><div><h2>Benz</h2><p>Born August 4, 1989 · ${a.height} cm</p><span class="pill green" style="margin-top:10px">${D.plan.length} weeks · a sustainable build</span></div></div><div class="metric-grid">${metric('Body weight',a.weight,'kg')}${metric('Heart-rate reserve',a.maxHR-a.restingHR,'bpm')}${metric('Maximum HR',a.maxHR,'bpm','Reported baseline')}${metric('Resting HR',a.restingHR,'bpm','Reported baseline')}${metric('Practical LT2 / working threshold',D.coaching.lt2,'bpm','Coaching range 177–182')}${metric('Watch auto-detected LTHR',a.lthr,'bpm','Historical watch estimate')}${metric('Aerobic threshold (LT1)',D.coaching.lt1,'bpm','Routine easy HR cap')}${metric('Goal', '&lt;2:00','HM','Aspirational until supported')}</div></section><section class="panel">${panelHead('Current fitness references')}${observedPaceReferences()}<p class="caption">Current steady reference: ${esc(a.current.steady)} (Z3). Earlier Z3 ≈5:30/km remains a historical self-report. Race history is unchanged. Reported recent totals are 28.2/27.2 km with 10/9 km longest runs and normal recovery. Individual-session logs, preparation split and injury history were not supplied.</p>${trainingEvidenceDetails()}<p class="caption">Week summaries stay separate from calendar marks.</p></section></div><div class="stack"><section class="panel">${panelHead('The work you’ve already done')}${results().map(r=>`<div class="history-row"><span class="history-distance">${esc(r.label||fmt(r.km)+'K')}</span><div><h3>${esc(r.name)}</h3><p>${date(r.date,{month:'short',day:'numeric',year:'numeric'})} · ${r.km.toFixed(2)} km</p></div><div class="history-time">${raceFinish(r.seconds)}<small>${esc(r.pace||'Not supplied')} /km reported</small></div></div>`).join('')}<details><summary>View the full 15K telemetry</summary><div class="table-wrap"><table><tbody>${[['Best pace',h.bestPace+' /km'],['Average / max HR',h.avgHR+' / '+h.maxHR+' bpm'],['Average cadence',h.cadence+' spm'],['Average power',h.power+' W'],['Ground contact time',h.contact+' ms']].map(([k,v])=>`<tr><th scope="row">${k}</th><td>${v}</td></tr>`).join('')}</tbody></table></div><p class="caption">No universal cadence or ground-contact target is imposed. These are historical observations, not deficits to fix.</p></details></section><section class="coach-card"><div class="coach-heading">${icon('flag')}<h3>Coached race goals</h3></div><p>Complete the ${D.races.primary.name} half marathon on ${date(D.races.primary.date,{month:'long',day:'numeric',year:'numeric'})} in under two hours. Then prepare for ${D.races.berlin.name} on ${date(D.races.berlin.date)} with a sub-4:30 goal.</p><p style="margin-top:13px">Exact 2-hour cutoff: <strong>${(7200/D.races.primary.km/60).toFixed(4)} min/km</strong> (${pace(7200/D.races.primary.km)} rounded). The race buffer target is ${duration(D.races.primary.bufferSeconds)}.</p></section><section class="panel">${panelHead('Completion marks stay in this browser')}<p style="font-size:12px">Optional done marks are stored only in this browser. They are self-reported completion, not measured activity, and are not synced or sent anywhere. On a published site, the athlete profile and training plan are visible to visitors. ${storageAvailable?'Export a copy to keep a backup.':'Storage is unavailable; marks last only for this open page.'}</p><button class="button secondary section-space" data-action="export">${icon('download')}Export completion marks</button></section></div></div>`;
   }
-  function renderStrength(){return heading('STRENGTH FOR RUNNERS','Build a more durable stride.','A little strength, placed where it supports the running.')+`<div class="two-columns"><section class="panel">${panelHead('Two complementary sessions')}<h3 class="sage">Wednesday · durable legs</h3><p class="caption">${esc(D.strength.A.focus)}. Start at 2 sets and leave 2–3 repetitions in reserve. Use comfortable, pain-free range and technique you already control.</p><div class="rule"></div><h3 class="sage">Friday · light stability & core</h3><p class="caption">Use 10–15 minutes gentle Friday hip/core/calf technique. This is optional: take full rest if tired or sore. No heavy pre-long-run lifting. Deload weeks use gentle core; the final taper removes heavy work.</p><button class="text-link" data-action="strength-session" data-session="A" style="background:none;border:0;margin-top:12px">View session A ${icon('arrow')}</button><button class="text-link" data-action="strength-session" data-session="B" style="background:none;border:0;margin-left:13px">View session B ${icon('arrow')}</button></section><section class="coach-card"><div class="coach-heading">${icon('strength')}<h3>Progress resistance, not soreness.</h3></div><p>Once repetitions are smooth and recovery is normal, increase resistance a small amount. Reduce a set if the next run feels affected. No max-load test, unfamiliar plyometrics, or exercise is required to “prevent” a specific injury.</p><p class="caption">Exercise guides are technique references, not a substitute for individual form assessment. Two-frame guides show setup and controlled movement; muscle maps distinguish front and back regions.</p></section></div><div class="panel-header section-space"><h2>The movement library</h2><span class="mini-label">14 retained exercises</span></div><div class="library-grid">${Object.entries(window.APEX_EXERCISES).map(([key,ex])=>`<button class="exercise-card" data-action="exercise" data-exercise="${esc(key)}"><span class="exercise-preview" aria-hidden="true">${movementSvg(key,ex,true)}</span><h3>${esc(key)}</h3><p>${esc(ex.primaryLabel)}</p><span class="text-link">Technique & muscle guide ↗</span></button>`).join('')}</div>`;}
+  function renderStrength(){return heading('','Strength training','')+`<div class="two-columns"><section class="panel">${panelHead('Two complementary sessions')}<h3 class="sage">Strength A · squat, hinge & calf</h3><p class="caption">${esc(D.strength.A.focus)}. Open the session for Week ${state.week} sets, rest and loading guidance. Use comfortable, pain-free range and technique you already control.</p><div class="rule"></div><h3 class="sage">Strength B · hip & trunk stability</h3><p class="caption">Use 10–15 minutes gentle Friday hip/core/calf technique. This is optional: take full rest if tired or sore. No heavy pre-long-run lifting. Deload weeks use gentle core; the final taper removes heavy work.</p><button class="text-link" data-action="strength-session" data-session="A" style="background:none;border:0;margin-top:12px">View session A ${icon('arrow')}</button><button class="text-link" data-action="strength-session" data-session="B" style="background:none;border:0;margin-left:13px">View session B ${icon('arrow')}</button></section><section class="coach-card"><div class="coach-heading">${icon('strength')}<h3>Progress resistance, not soreness.</h3></div><p>Once repetitions are smooth and recovery is normal, increase resistance a small amount. Reduce a set if the next run feels affected. No max-load test, unfamiliar plyometrics, or exercise is required to “prevent” a specific injury.</p><p class="caption">Exercise guides are technique references, not a substitute for individual form assessment. Two-frame guides show setup and controlled movement; muscle maps distinguish front and back regions.</p></section></div><div class="panel-header section-space"><h2>The movement library</h2><span class="mini-label">14 exercises</span></div><div class="library-grid">${Object.entries(window.APEX_EXERCISES).map(([key,ex])=>`<button class="exercise-card" data-action="exercise" data-exercise="${esc(key)}"><span class="exercise-preview" aria-hidden="true">${movementSvg(key,ex,true)}</span><h3>${esc(key)}</h3><p>${esc(ex.primaryLabel)}</p><span class="text-link">Technique & muscle guide ↗</span></button>`).join('')}</div>`;}
   const gapLabel=seconds=>`${seconds>=0?'+':'−'}${duration(Math.abs(seconds))}`;
   function paceComparison(items){
     const min=Math.floor(Math.min(...items.map(i=>i.pace))/30)*30-15,max=Math.ceil(Math.max(...items.map(i=>i.pace))/30)*30+15;
     return `<figure class="pace-comparison"><figcaption>Comparable pace · seconds per kilometre</figcaption><div class="pace-axis"><span>${pace(min)} /km · faster</span><span>${pace(max)} /km</span></div>${items.map(i=>`<div class="pace-compare-row"><div><strong>${esc(i.label)}</strong><span class="mini-label">${esc(i.kind)}</span></div><div class="pace-track"><span class="pace-marker ${i.kind==='Target'?'goal-marker':i.kind==='Model estimate'?'estimate-marker':''}" style="left:${Math.max(0,Math.min(100,(i.pace-min)/(max-min)*100))}%"></span></div><span>${pace(i.pace)}<small> /km</small></span></div>`).join('')}<p class="caption">Distance differs. Faster 5K pace is expected; this chart does not imply equivalent endurance or improved running economy.</p></figure>`;
   }
+  function editWeeklyReview(week){
+    const w=D.plan[week-1];if(!w||w.to>today()||week<5)return;
+    const row=state.weekReviews.find(r=>r.week===week)||{};
+    const field=key=>{
+      const spec=D.reviewFields[key],value=row[key]??'';
+      if(key==='workPace'||key==='easyPace')return `<label class="field">${esc(spec[0].replace('seconds/km','min/km'))}<input name="${key}" type="text" inputmode="text" pattern="[0-9]{1,2}:[0-5][0-9]" placeholder="6:24" value="${value===''?'':pace(value)}"></label>`;
+      if(spec)return `<label class="field">${esc(spec[0])}<input name="${key}" type="number" step="any" min="${spec[1]}" max="${spec[2]}" value="${esc(value)}"></label>`;
+      const [label,...options]=D.reviewChoices[key];
+      return `<label class="field">${esc(label)}<select name="${key}"><option value="">Unrecorded</option>${options.map(v=>`<option ${v===value?'selected':''}>${esc(v)}</option>`).join('')}</select></label>`;
+    };
+    const group=(name,keys)=>`<fieldset><legend>${name}</legend><div class="settings-fields">${keys.map(field).join('')}</div></fieldset>`;
+    showDialog('Weekly training log',`<div class="dialog-body"><h2>Week ${week} · actual training</h2><p>Use Sunday’s completed weekly totals. Enter measured values only. Leave unavailable fields blank. Enter pace as minutes:seconds per kilometre.</p><form id="weekly-review-form" data-week="${week}">
+      ${group('Weekly running',['km'])}${group('One comparable easy run',['easyPace','easyHR','easyRpe'])}
+      ${group('Longest run',['longestKm','longMinutes','longHR','longRpe','recovery','carbs','fuel'])}
+      ${group('Scheduled marathon-pace repetitions',['workKm','workPace','workHR','workRpe'])}
+      <p class="form-error" role="alert"></p><button class="button">Save weekly log</button></form></div>`,'ACTUAL TRAINING');
+  }
+  document.addEventListener('submit',e=>{
+    if(e.target.id!=='weekly-review-form')return;
+    e.preventDefault();
+    const form=e.target,row={week:Number(form.dataset.week)};
+    for(const [key,value] of new FormData(form))if(value!=='')row[key]=key==='easyPace'||key==='workPace'?D.parseDuration(value):D.reviewFields[key]?Number(value):value;
+    if(!D.validWeekReview(row,today())){
+      form.querySelector('.form-error').textContent='Enter at least one actual value. Run distances must fit within the reported weekly total.';return;
+    }
+    let rows=state.weekReviews;
+    try{const stored=localStorage.getItem(REVIEW_KEY);if(stored)rows=loadReviews(stored);}catch{}
+    state.weekReviews=[...rows.filter(r=>r.week!==row.week),row];
+    let saved=true;try{localStorage.setItem(REVIEW_KEY,JSON.stringify(state.weekReviews));}catch{saved=false;}
+    $('#detail-dialog').close();render();toast(saved?'Weekly training log saved.':'Weekly training log updated for this visit.');
+  });
+  function analyticsTable(headers,rows){
+    return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>'<th scope="col">'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(cells=>'<tr>'+cells.map((c,i)=>i?'<td>'+c+'</td>':'<th scope="row">'+c+'</th>').join('')+'</tr>').join('')}</tbody></table></div>`;
+  }
+  function progressPanel(weeks,actuals,selected){
+    const metric=state.analyticsMetric||'volume',dateToday=today(),current=D.currentWeek(dateToday);
+    const rows=weeks.map(w=>{
+      const totals=weekStats(w),day=w.days.find(d=>D.workoutKinds(d).some(k=>k.category==='longRun'));
+      const actual=actuals.find(r=>r.week===w.week);
+      const runs=w.days.filter(d=>d.km);
+      const status=w.week===current?'Current':w.to>=dateToday?'Upcoming':runs.length&&runs.every(done)?'Marked complete':'Past';
+      return {w,day,totals,actual,status,planned:metric==='volume'?totals.allIn:metric==='long'?day?session(day).allInKm:null:day?session(day).allInMinutes:null,
+        measured:metric==='volume'?actual?.km:metric==='long'?actual?.longestKm:actual?.longMinutes};
+    });
+    const unit=metric==='minutes'?'min':'km',max=Math.max(1,...rows.flatMap(r=>[r.planned||0,r.measured||0]));
+    const row=rows.find(r=>r.w.week===selected.week),{totals,actual,day}=row;
+    const bars=rows.map(r=>`<span class="progress-column ${r.status==='Current'?'current':r.status==='Marked complete'?'complete':r.status==='Upcoming'?'upcoming':'past'} ${r.w.week===selected.week?'inspected':''}" title="W${r.w.week} · ${r.status}"><i style="height:${100*(r.planned||0)/max}%"></i>${r.measured!=null?`<b style="bottom:${100*r.measured/max}%"></b>`:''}</span>`).join('');
+    const ended=weeks.filter(w=>w.week>=5&&w.to<=today());
+    const latest=actuals.filter(r=>r.km!=null&&weeks.some(w=>w.week===r.week)).slice(-4);
+    const total=latest.reduce((n,r)=>n+r.km,0),planned=latest.reduce((n,r)=>n+weekStats(D.plan[r.week-1]).allIn,0);
+    return `<div class="filter-bar"><label class="field">Chart measure<select id="analytics-metric">${[['volume','Weekly running · km'],['long','Long run · km'],['minutes','Long run · minutes']].map(([v,label])=>`<option value="${v}" ${metric===v?'selected':''}>${label}</option>`).join('')}</select></label></div>
+      <div class="progress-chart" aria-hidden="true">${bars}</div><p class="caption">Bars show the plan. Cream markers show reported totals or the longest logged run. Coral marks the current week, sage a fully marked week. A mark records completion only.</p>
+      <label class="arc-slider-label" for="analytics-week">Inspect week <strong>W${selected.week} · ${row.status}</strong></label><input class="arc-slider" id="analytics-week" type="range" min="${weeks[0].week}" max="${weeks.at(-1).week}" value="${selected.week}" aria-valuetext="Week ${selected.week}, ${esc(selected.phaseName)}, ${row.status}">
+      <div class="arc-detail"><div><strong>${esc(selected.phaseName)}${selected.recovery?' · lower load':''}</strong><span>${date(selected.from)}–${date(selected.to)}</span></div><strong>${row.planned==null?'No long run':fmt(D.round(row.planned))+' '+unit}</strong></div>
+      <p>${fmt(totals.allIn)} km planned · ${actual?.km!=null?fmt(actual.km)+' km reported':'Actual volume unreported'} · ${totals.easyPct}% planned easy distance. ${day?'Long run: '+fmt(D.round(session(day).allInKm))+' km, about '+session(day).allInMinutes+' min.':''}</p>
+      <button class="button secondary" data-action="select-week" data-week="${selected.week}">Open calendar week</button>
+      <details><summary>Weekly totals and consistency</summary><p>${latest.length?fmt(D.round(total))+' km reported against '+fmt(D.round(planned))+' km planned across '+latest.map(r=>'W'+r.week).join(', ')+'.':'No actual weekly totals for this campaign yet.'}</p>${analyticsTable(['Week','Phase','Planned km','Actual km','Status'],rows.map(r=>['W'+r.w.week,esc(r.w.phaseName),fmt(r.totals.allIn),r.actual?.km??'—',r.status]))}</details>
+      ${ended.length?`<div class="filter-bar"><label class="field">Weekly training log<select id="review-week">${ended.reverse().map(w=>`<option value="${w.week}">W${w.week} · ${date(w.to)}${actuals.some(r=>r.week===w.week)?' · logged':''}</option>`).join('')}</select></label><button class="button secondary" data-action="weekly-review">Log actual training</button></div>`:''}`;
+  }
   function renderPerformance(){
-    const history=results(),performance=D.performance(history),primary=primaryRace();
-    const comparison=[...performance.pbs.map(r=>({label:r.label+' PB',kind:'Verified result',pace:r.seconds/r.km})),...performance.estimates.map(e=>({label:'HM from '+e.race.label,kind:'Model estimate',pace:e.pace})),{label:'Sub-2 HM boundary',kind:'Target',pace:7200/D.races.primary.km}];
-    const field=(label,value,unit='')=>`<div><dt>${label}</dt><dd>${value}<small> ${unit}</small></dd></div>`;
-    const personalBests=performance.pbs.map(r=>`<article class="panel pb-card"><div class="panel-header"><span class="eyebrow">VERIFIED ${esc(r.label||fmt(r.km)+'K')} PERSONAL BEST</span><span class="pill green">Actual result</span></div><h2>${esc(r.name)}</h2><p class="caption">${date(r.date,{month:'long',day:'numeric',year:'numeric'})} · ${fmt(r.km)} km ${esc(r.distanceBasis)}</p><div class="pb-time">${duration(r.seconds)}</div><dl class="race-metrics">${field('Time ÷ distance',precisePace(r.seconds/r.km),'/km')}${field('Reported average',esc(r.pace||'Not supplied'),r.pace?'/km':'')}${field('Best pace',esc(r.bestPace||'—'),r.bestPace?'/km':'')}${field('Avg / max HR',`${r.avgHR||'—'} / ${r.maxHR||'—'}`,'bpm')}${field('Cadence',r.cadence||'—','spm')}${field('Power',r.power||'—','W')}${field('Ground contact',r.contact||'—','ms')}</dl>${r.km===10?'<p class="caption">Reported pace may differ from finish time ÷ stated distance. The supplied 57:34 and 5:40/km original 10K record are retained separately; no distance is inferred to reconcile them. Models use finish time and the stated distance, never an inferred distance.</p>':'<p class="caption">Nominal race distance is used unless measured distance is explicitly supplied. Reported and calculated paces remain separate.</p>'}</article>`).join('');
-    const sorted=[...history].sort((a,b)=>a.date.localeCompare(b.date));
-    return heading('RESULTS → CONTEXT → NEXT STEPS','Race Performance & Prediction','Verified results, transparent models, and a goal still to earn.',`<button class="button secondary" data-action="add-result">+ Add verified result</button>`)+`
-      <div class="performance-summary"><section class="panel"><span class="eyebrow">HALF-MARATHON MODEL SPREAD</span><div class="prediction-range">${performance.low!=null?duration(performance.low):'—'}<span>–</span>${performance.high!=null?duration(performance.high):'—'}</div><p class="caption">From your best verified 5K and 10K. Not a confidence interval, fitness test, or forecast of June performance. The retained 15K suggests ${duration(D.predict(D.athlete.history.find(r=>r.id==='hot-chocolate-2026').seconds,D.athlete.history.find(r=>r.id==='hot-chocolate-2026').km))} for context.</p></section><section class="coach-card"><span class="eyebrow">JUNE 6 · FUTURE TARGET</span><h2 class="section-space">Under 2:00</h2><p class="caption">Boundary ≈${precisePace(7200/D.races.primary.km)} /km; calculations use 7200 seconds ÷ 21.0975 km. Conditional practice remains 5:38–5:40/km. Faster 5K speed makes the goal plausible, but endurance and recovery still need to demonstrate it.</p></section></div>
-      <div class="two-columns section-space">${personalBests}</div>
-      <section class="panel section-space">${panelHead('What separates the estimate from the goal?')}<div class="prediction-gaps">${performance.estimates.map(e=>`<article><span class="eyebrow">FROM ${esc(e.race.label||fmt(e.race.km)+'K')} PB</span><h3>${duration(e.seconds)} <small>HM estimate</small></h3><strong>${gapLabel(e.gap)}</strong><span>${e.gap>=0?'slower than':'faster than'} the 2-hour boundary</span><p>${Math.abs(e.paceGap).toFixed(1)} sec/km ${e.paceGap>=0?'slower':'faster'} · modeled ${pace(e.pace)}/km</p></article>`).join('')}</div>${paceComparison(comparison)}</section>
-      <div class="two-columns section-space"><section class="panel">${panelHead('Read the comparison fairly')}<p class="caption">The supplied October 5K records 185 bpm average HR, 177 spm cadence and 259 ms contact; September’s 10K records 183 bpm, 169 spm and 262 ms. These are observations from different races, not a controlled progression test. Different distances, effort, terrain, conditions and devices prevent a controlled efficiency comparison. Higher power or cadence and lower contact time are not automatically better economy.</p><p class="caption">W${state.week} baseline aerobic/long-run paces are ${pace(D.targetsForDate(D.plan[state.week-1].to).easy.pace[0])}–${pace(D.targetsForDate(D.plan[state.week-1].to).easy.pace[1])}/km or slower; tempo ${pace(D.targetsForDate(D.plan[state.week-1].to).tempo.pace[0])}–${pace(D.targetsForDate(D.plan[state.week-1].to).tempo.pace[1])}/km and steady ${pace(D.targetsForDate(D.plan[state.week-1].to).steady.pace[0])}–${pace(D.targetsForDate(D.plan[state.week-1].to).steady.pace[1])}/km are coached prescriptions, separate from Bevel observations. The optional scenario is managed in Settings. Scheduled 3–4 minute repetitions ${pace(D.targetsForDate(D.plan[state.week-1].to).aerobicInterval.pace[0])}–${pace(D.targetsForDate(D.plan[state.week-1].to).aerobicInterval.pace[1])}/km or slower at RPE 6–7. The separate short-interval guide is not the four-minute prescription. Race HR does not establish new HR-zone thresholds. <a class="text-link" href="#zones">Review HRR zones ↗</a></p></section><section class="panel">${panelHead('How the estimate works')}<p class="formula">T₂ = T₁ × (D₂ / D₁)<sup>1.06</sup></p><p class="caption">Riegel uses finish seconds and stated distance to estimate 21.0975 km. It assumes comparable racing effort and adequate endurance; course, weather, training and individual endurance change the outcome. Results are rounded for display; no precision is a guarantee.</p><a class="text-link" href="${D.sources.find(s=>s.id==='readiness').url}" target="_blank" rel="noopener noreferrer">Race-model research ↗</a></section></div>
-      <section class="panel section-space">${panelHead('Dated race evidence')}<p class="caption">HM equivalents below are calculated now from dated results, not predictions recorded on those dates. No missing results or historical forecasts are filled in. Different race distances prevent reading this as a pure fitness trend. Adding a verified result recalculates the table and any new PB immediately.</p><div class="table-wrap"><table><caption class="caption">Actual race results and retrospective Riegel equivalents</caption><thead><tr><th scope="col">Date / result</th><th scope="col">Actual finish</th><th scope="col">Derived pace</th><th scope="col">HM equivalent</th><th scope="col">Local entry</th></tr></thead><tbody>${sorted.map(r=>`<tr><th scope="row">${date(r.date,{month:'short',day:'numeric',year:'numeric'})}<br>${esc(r.name)} · ${fmt(r.km)} km ${esc(r.distanceBasis)}</th><td>${duration(r.seconds)}</td><td>${precisePace(r.seconds/r.km)} /km</td><td>${duration(D.predict(r.seconds,r.km))}</td><td>${state.racing.results.includes(r)?`<button class="button secondary" data-action="remove-result" data-id="${esc(r.id)}" aria-label="Remove added result ${esc(r.name)}">Remove</button>`:'Built-in verified result'}</td></tr>`).join('')}</tbody></table></div></section>
-      <section class="panel section-space">${panelHead('Your race calendar')}<div class="filter-bar"><label class="field"><span>Primary race / countdown focus</span><select id="primary-race-select">${raceList().map(r=>`<option value="${esc(r.id)}" ${primary.id===r.id?'selected':''}>${esc(r.name)} · ${date(r.date)}</option>`).join('')}</select></label><button class="button secondary" data-action="add-race">+ Add upcoming race</button></div><div class="race-agenda">${[...raceList()].sort((a,b)=>a.date.localeCompare(b.date)).map(r=>`<article><span class="pill ${r.id===primary.id?'coral':'green'}">${r.id===primary.id?'Primary':'Secondary'}</span><h3>${esc(r.name)}</h3><p>${date(r.date,{month:'long',day:'numeric',year:'numeric'})} · ${fmt(r.km)} km</p><p class="caption">${r.pace?`${pace(r.pace[0])}–${pace(r.pace[1])}/km illustrative effort guide`:r.cutoffSeconds?'Goal '+duration(r.cutoffSeconds):'Effort-led; no pace prescription yet'}</p>${state.racing.races.includes(r)?`<button class="text-link plain-button" data-action="remove-race" data-id="${esc(r.id)}" aria-label="Remove added race ${esc(r.name)}">Remove added race</button>`:''}</article>`).join('')}</div><p class="caption">The coached 31-week calendar is optimized for North Shore on June 6, with Shamrock and Cinco integrated. Selecting another primary updates the countdown and focus comparison below; it does not invent a new training program. Added events appear on matching calendar dates as event notices and require schedule review. Events outside this campaign stay in this race list.</p><p class="caption">${primary.id===D.races.primary.id?'Primary focus matches the coached calendar.':'Primary focus differs from the coached calendar; review the plan before changing training.'} For ${esc(primary.name)} (${fmt(primary.km)} km), PB-based equivalents are ${performance.pbs.map(r=>duration(D.predict(r.seconds,r.km,primary.km))).join(' – ')}${primary.cutoffSeconds?' against a goal of '+duration(primary.cutoffSeconds):''}. These are estimates, not prescribed race paces.</p></section>
-      <p class="caption">Added verified results, races and primary selection are saved only in this browser (${storageAvailable?'storage available':'visit-only fallback'}). They are not synced or included in the completion export. Keep a private copy of new entries. No source file is changed by these controls.</p>`;
+    const race=D.raceCalendar.find(r=>r.id===state.analyticsRace&&r.campaign)||D.campaignRace(today());
+    const berlin=race.id===D.races.berlin.id,history=results().filter(r=>r.date<=today()&&r.date<=race.date).sort((a,b)=>a.date.localeCompare(b.date));
+    const outlook=D.raceOutlook(race,{history,reviews:state.weekReviews,asOf:today()});
+    const weeks=D.plan.filter(w=>D.campaignRace(w.from).id===race.id);
+    const selected=weeks.find(w=>w.week===state.analyticsWeek)||weeks.find(w=>w.to>=today())||weeks.at(-1);
+    const actuals=[...D.trainingEvidence.weeks,...state.weekReviews].sort((a,b)=>a.week-b.week);
+    const logs=actuals.filter(r=>weeks.some(w=>w.week===r.week));
+    const checks=D.checkpoints.filter(c=>berlin?c.campaign==='berlin':!c.campaign);
+    const next=checks.find(c=>c.date>=today());
+    const section=(n,title,content)=>`<section class="panel analytics-section" aria-labelledby="analytic-${n}"><div class="analytics-title"><span aria-hidden="true">${n}</span><h2 id="analytic-${n}">${title}</h2></div>${content}</section>`;
+    const time=s=>s==null?'Insufficient data':duration(s);
+    const paceSpread=outlook.paceRange?[...new Set(outlook.paceRange.map(pace))].join('–')+'/km':'Unavailable';
+    const modelBasis=berlin?'Uses the longest eligible verified race and recent reported weekly mileage.':'Weights recent verified distance equivalents by race distance and adjusts the exponent for the mileage input.';
+    const cpRows=checks.map(c=>`<details><summary>${c.id} · ${date(c.date,{month:'short',day:'numeric'})} · ${esc(c.name)}</summary><p>W${c.week} · ${esc(D.workoutOn(c.date).title)}</p>${checkpointGuidance(c)}${!berlin&&!D.checkpointResult(c,history)?'<p class="caption">No measured checkpoint outcome recorded.</p>':''}<button class="button secondary" data-action="workout" data-id="${c.date}">Workout details</button></details>`).join('');
+    const easy=logs.filter(r=>r.easyHR&&r.easyPace);
+    const trendRows=history.map(r=>{
+      const best=D.personalBest(history,r.km);
+      return [date(r.date),esc(r.name)+(best?.id===r.id?' · PB':''),duration(r.seconds),D.resultPace(r)+'/km',r.avgHR??'—',state.racing.results.includes(r)?`<button class="button secondary" data-action="remove-result" data-id="${esc(r.id)}">Remove</button>`:'Verified'];
+    });
+    const snapshots=history.flatMap(r=>(Array.isArray(r.outlookSnapshots)?r.outlookSnapshots:[]).filter(p=>p?.raceId===race.id&&D.validDate(p.asOf)&&Number.isFinite(p.seconds)).map(p=>[date(p.asOf),esc(r.name),duration(p.seconds)]));
+    const recorded=logs.filter(r=>r.km!=null).slice(-4);
+    const actualKm=recorded.reduce((n,r)=>n+r.km,0);
+    const scheduledKm=recorded.reduce((n,r)=>n+weekStats(D.plan[r.week-1]).allIn,0);
+    const variance=actualKm-scheduledKm;
+    const volumeInsight=recorded.length?'Across the latest '+recorded.length+' logged weeks you ran '+fmt(D.round(Math.abs(variance)))+' km '+(variance>=0?'above':'below')+' the scheduled total. '+(variance>0?'Check recovery before extending the next long run.':variance<0?'Resume from the last comfortable load and skip catch-up mileage.':'Keep the next cutback as scheduled.'):'Log actual weekly distance before increasing the planned load.';
+    const lastLong=logs.filter(r=>r.longestKm!=null).at(-1);
+    const actualFinish=history.find(r=>r.raceId===race.id);
+    return heading('','Performance & Analytics','')+`<div class="analytics-shell" data-campaign="${race.id}"><label class="field campaign-picker">Race campaign<select id="analytics-race">${[D.races.primary,D.races.berlin].map(r=>`<option value="${r.id}" ${r.id===race.id?'selected':''}>${r===D.races.primary?'Half Marathon':'Full Marathon'}</option>`).join('')}</select></label>
+    ${section('01','Race Outlook',`<p class="eyebrow">${esc(race.name)} · ${date(race.date,{month:'short',day:'numeric',year:'numeric'})}</p><div class="outlook-metrics">${stat(time(outlook.seconds),'Current estimate')}${stat(duration(race.cutoffSeconds),'Race goal · under',pace(outlook.goalPace)+'/km')}${stat(outlook.gapSeconds==null?'—':gapLabel(outlook.gapSeconds),'Gap to goal')}</div>
+      <p>${outlook.paceRange?'Predicted pace across race inputs: '+paceSpread+'.':'Pace range unavailable.'} ${actualFinish?'Verified finish: '+duration(actualFinish.seconds)+'.':''}</p>
+      <details open><summary>Conditional race-day projection</summary><p>${time(outlook.scenario.seconds)}${outlook.scenario.seconds?' if weekly running averages '+outlook.scenario.weeklyKm.toFixed(1)+' km as scheduled across W'+outlook.scenario.fromWeek+'–'+outlook.scenario.toWeek+', holding current race performance fixed.':'. No supported forward estimate.'}</p></details>
+      <details><summary>Prediction method and inputs</summary><p>${esc(outlook.model)}. ${modelBasis} ${outlook.weeklyKm!=null?outlook.mileageBasis+' · '+outlook.weeklyKm.toFixed(1)+' km/week.':''} The pace spread describes differences between race inputs. It is not a confidence interval.</p><p>${history.filter(r=>outlook.evidenceIds.includes(r.id)).map(r=>esc(r.name)).join(' · ')||'No eligible race evidence.'}</p></details>`)}
+    ${section('02','Performance Trends',`<h3>Verified results</h3>${analyticsTable(['Date','Race','Finish','Pace','HR','Record'],trendRows)}<button class="button secondary" data-action="add-result">Add verified result</button>
+      <details open><summary>Observed aerobic effort</summary>${paceComparison([D.priorPaceReferences,D.paceReferences].map(p=>({label:date(p.reportedOn),kind:'Observed Bevel Z2 average',pace:p.zones[0].average})))}<p class="caption">Conditions and Bevel zone settings were not supplied. Compare easy runs under similar conditions.</p>
+      ${easy.length?analyticsTable(['Week','Easy pace','Average HR','Metres/beat'],easy.map(r=>['W'+r.week,pace(r.easyPace)+'/km',r.easyHR,(60000/(r.easyPace*r.easyHR)).toFixed(2)])):'<p>No paired easy-run pace and HR logged for this campaign.</p>'}</details>
+      <details><summary>Progressive pace targets</summary>${analyticsTable(['Weeks','Phase','Easy /km',berlin?'Marathon practice /km':'Goal practice /km'],weeks.filter((w,i)=>!i||w.phase!==weeks[i-1].phase||['goal','easy'].some(k=>String(D.paceScenario(w.week).targets[k].pace)!==String(D.paceScenario(w.week-1).targets[k].pace))).map(w=>['From W'+w.week,esc(w.phaseName),D.formatPaceRange(D.paceScenario(w.week).targets.easy.pace),D.formatPaceRange(D.paceScenario(w.week).targets.goal.pace)]))}<p>Planned ranges. Explicit workout prescriptions take precedence.</p></details>
+      <details><summary>Prediction history</summary>${snapshots.length?analyticsTable(['Recorded','Result entered','Estimate'],snapshots):'<p>No saved forecast for this race yet. Adding a verified result records the estimate available on the entry date.</p>'}</details>`)}
+    ${section('03','Training Progression',progressPanel(weeks,actuals,selected))}
+    ${section('04','Performance Checkpoints',cpRows)}
+    ${section('05','Coach Insights',`<p>${lastLong?'Your latest reported long run in this campaign was '+lastLong.longestKm+' km in W'+lastLong.week+'.':'Long-run tolerance for this campaign is still unmeasured.'} ${next?'Next benchmark: '+esc(next.name)+' on '+date(next.date)+'. '+esc(next.fallback):'Review logged results against the completed campaign.'}</p><p>${esc(volumeInsight)}</p><p>${berlin?'Use the long-run log to compare time on feet, next-day recovery and tolerated fueling before setting Berlin pace.':'Use verified tune-up results and controlled goal-pace work to decide whether to use the North Shore buffer splits.'}</p><details><summary>Race preparation and research</summary><p>${esc(berlin?D.workoutOn(race.date).note:D.hmStrategy)}</p>${D.sources.map(s=>`<p><a class="text-link" href="${s.url}">${esc(s.title)}</a></p>`).join('')}</details>`)}
+    </div>`;
   }
   function clearEntryError(form){
     const error=form.querySelector('#entry-error');if(error)error.textContent='';
@@ -242,7 +400,7 @@
   }
   const formField=(label,name,type='text',attrs='')=>`<label class="field"><span>${label}</span><input name="${name}" type="${type}" ${attrs}></label>`;
   function openResultForm(){
-    showDialog('Add verified result',`<div class="dialog-body"><h2>Add verified result</h2><p class="caption">Enter an actual completed race, not a target. Stored only in this browser. For a 5K/10K PB, enter 5 or 10 km unless you have a supplied measured distance; other distances still appear as evidence.</p><form id="result-form" class="entry-form">${formField('Race name','name','text','required maxlength="100"')}${formField('Race date','date','date',`required max="${today()}"`)}${formField('Distance (km)','km','number','required min="1" max="100" step="0.00001"')}<label class="field"><span>Distance basis</span><select name="distanceBasis"><option value="nominal">Nominal race distance</option><option value="measured">Supplied measured distance</option></select></label>${formField('Finish time (MM:SS or H:MM:SS)','finish','text','required pattern="([0-9]{1,3}:)?[0-9]{1,2}:[0-5][0-9]" placeholder="26:41"')}${formField('Reported average pace (optional, M:SS)','pace','text','pattern="[0-9]{1,2}:[0-5][0-9]" placeholder="5:20"')}${formField('Best pace (optional, M:SS)','bestPace','text','pattern="[0-9]{1,2}:[0-5][0-9]"')}${[['Average HR (bpm)','avgHR',30,240],['Maximum HR (bpm)','maxHR',30,240],['Cadence (spm)','cadence',60,260],['Power (W)','power',1,1000],['Ground contact (ms)','contact',100,600]].map(([label,name,min,max])=>formField(label+' · optional',name,'number',`min="${min}" max="${max}" step="1"`)).join('')}<label class="check-field"><input name="verified" type="checkbox" required> I confirm this is a verified completed result.</label><p class="form-error" id="entry-error" role="alert" aria-atomic="true" tabindex="-1"></p><button class="button" type="submit">Save verified result</button></form></div>`,'RACE EVIDENCE');
+    showDialog('Add verified result',`<div class="dialog-body"><h2>Add verified result</h2><p class="caption">Enter an actual completed race, not a target. Stored only in this browser. For a 5K/10K PB, enter 5 or 10 km unless you have a supplied measured distance; other distances still appear as evidence.</p><form id="result-form" class="entry-form">${formField('Race name','name','text','required maxlength="100"')}${formField('Race date','date','date',`required max="${today()}"`)}${formField('Distance (km)','km','number','required min="1" max="100" step="0.00001"')}<label class="field"><span>Distance basis</span><select name="distanceBasis"><option value="nominal">Nominal race distance</option><option value="measured">Supplied measured distance</option></select></label>${formField('Finish time (MM:SS or H:MM:SS, decimals optional)','finish','text','required pattern="([0-9]{1,3}:)?[0-9]{1,2}:[0-5][0-9](\\.[0-9]{1,3})?" placeholder="26:41"')}${formField('Reported average pace (optional, M:SS)','pace','text','pattern="[0-9]{1,2}:[0-5][0-9]" placeholder="5:20"')}${formField('Best pace (optional, M:SS)','bestPace','text','pattern="[0-9]{1,2}:[0-5][0-9]"')}${[['Average HR (bpm)','avgHR',30,240],['Maximum HR (bpm)','maxHR',30,240],['Cadence (spm)','cadence',60,260],['Power (W)','power',1,1000],['Ground contact (ms)','contact',100,600]].map(([label,name,min,max])=>formField(label+' · optional',name,'number',`min="${min}" max="${max}" step="1"`)).join('')}<label class="field"><span>Link to race (optional)</span><select name="raceId"><option value="">None</option>${D.raceCalendar.filter(r=>r.campaign).map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('')}${D.checkpoints.filter(c=>c.raceId).map(c=>`<option value="${c.raceId}">${c.id} · ${esc(c.name)}</option>`).join('')}</select></label><label class="field"><span>Actual effort (required for CP4)</span><select name="effort"><option value="">Unspecified</option><option value="all-out">All-out</option><option value="controlled">Controlled</option></select></label><label class="check-field"><input name="verified" type="checkbox" required> I confirm this is a verified completed result.</label><p class="form-error" id="entry-error" role="alert" aria-atomic="true" tabindex="-1"></p><button class="button" type="submit">Save verified result</button></form></div>`,'RACE EVIDENCE');
   }
   function openRaceForm(){
     showDialog('Add upcoming race',`<div class="dialog-body"><h2>Add upcoming race</h2><p class="caption">Add an event and countdown focus. Existing workouts are not automatically replaced. Review the coached plan before changing the primary objective.</p><form id="race-form" class="entry-form">${formField('Race name','name','text','required maxlength="100"')}${formField('Race date','date','date',`required min="${today()}"`)}${formField('Distance (km)','km','number','required min="1" max="100" step="0.00001"')}<label class="field"><span>Race priority</span><select name="role"><option value="secondary">Secondary / tune-up</option><option value="primary">Primary</option></select></label>${formField('Goal time (optional, MM:SS or H:MM:SS)','finish','text','pattern="([0-9]{1,3}:)?[0-9]{1,2}:[0-5][0-9]"')}<p class="form-error" id="entry-error" role="alert" aria-atomic="true" tabindex="-1"></p><button class="button" type="submit">Save race</button></form></div>`,'RACE CALENDAR');
@@ -265,11 +423,25 @@
     const fail=(message,names=[])=>entryError(form,message,names);
     if(form.id==='result-form'){
       const result={...base,seconds,verified:values.get('verified')==='on',distanceBasis:get('distanceBasis'),pace:get('pace'),bestPace:get('bestPace'),label:fmt(base.km)+'K'};
+      const linkedCheckpoint=D.checkpoints.find(c=>c.raceId&&c.raceId===get('raceId'));
+      if(get('effort'))result.effort=get('effort');
+      if(get('raceId')){
+        result.raceId=get('raceId');
+        const event=D.raceCalendar.find(r=>r.id===result.raceId);
+        if(!event||result.date!==event.date||Math.abs(result.km-event.km)>.05)
+          return fail('Use the checkpoint race date and distance.',['raceId','date','km']);
+        if(linkedCheckpoint?.id==='CP4'&&!result.effort)return fail('Choose your actual effort for CP4.',['effort']);
+        if(results().some(item=>item.raceId===result.raceId))return fail('A result is already linked to this checkpoint. Remove it before entering a correction.',['raceId']);
+      }
       for(const key of ['avgHR','maxHR','cadence','power','contact'])if(get(key))result[key]=Number(get(key));
       if(result.avgHR&&result.maxHR&&result.avgHR>result.maxHR)return fail('Average HR must not exceed maximum HR. Check both heart-rate values.',['avgHR','maxHR']);
       if(!D.validResult(result)||result.date>today())return fail('Check the race date, finish time and distance. The finish pace must be 2:00–20:00/km.',['date','finish','km']);
       if(results().some(r=>r.date===result.date&&r.name.toLowerCase()===result.name.toLowerCase()&&r.km===result.km))return fail('That race and date already exist. Remove an added entry before correcting it.',['name','date','km']);
       if(state.racing.results.length>=100)return fail('This browser already has 100 added results. Keep a private copy and remove an old local entry first.');
+      result.outlookSnapshots=[D.races.primary,D.races.berlin].filter(r=>today()<=r.date).map(r=>{
+        const {raceId,asOf,seconds}=D.raceOutlook(r,{history:[...results(),result],reviews:state.weekReviews,asOf:today()});
+        return {raceId,asOf,seconds};
+      });
       state.racing.results.push(result);
     }else{
       const race={...base,role:get('role'),discipline:'Added race',...(get('finish')?{cutoffSeconds:seconds}:{})};
@@ -281,12 +453,288 @@
     const saved=saveRacing();$('#detail-dialog').close();render(true);toast(saved?'Saved in this browser; estimates recalculated.':'Saved for this visit only; browser storage is unavailable.');
   });
 
-  function renderSettings(){
-    const preview=D.plan[state.settingsWeek-1],context=modelOptions();
-    return heading('APPLICATION','Settings','A few clear preferences for your training space.')+`<div class="settings-grid"><section class="panel settings-pace"><div class="panel-header"><h2>Pace Targets</h2><span class="pill green">${state.paceMode==='projected'?'Scenario enabled':'Baseline selected'}</span></div>${modelControls()}<p class="caption">This preference applies across the app for this visit. Reload restores baseline. Weeks 1–4 retain their original targets. From W5, baseline coaching targets use the Bevel-informed revision; observations and race goals remain separate.</p><label class="field settings-preview"><span>Preview training week</span><select id="settings-week-select">${D.plan.map(w=>`<option value="${w.week}" ${w.week===state.settingsWeek?'selected':''}>W${w.week} · ${w.phaseName} · ${date(w.from)}</option>`).join('')}</select></label><div class="table-wrap"><table><caption>Baseline references versus active targets for W${preview.week}, ending ${date(preview.to)} · min/km</caption><thead><tr><th scope="col">Purpose</th><th scope="col">Baseline</th><th scope="col">Active preview</th></tr></thead><tbody>${Object.entries(D.targetsForDate(preview.to)).map(([key,t])=>{const projected=D.targetFor({date:preview.to,id:preview.to,type:key,target:key},context);return `<tr><th scope="row">${esc(t.name)}</th><td>${pace(t.pace[0])}–${pace(t.pace[1])}</td><td>${pace(projected.pace[0])}–${pace(projected.pace[1])}<small>${projected.projected?'Conditional scenario':'Baseline reference'}</small></td></tr>`;}).join('')}</tbody></table></div></section><section class="coach-card"><span class="eyebrow">CURRENT REFERENCES</span><h2 class="section-space">Evidence before assumptions.</h2>${observedPaceReferences()}<p class="caption">Current HR references: ${D.athlete.restingHR} bpm resting / ${D.athlete.maxHR} bpm maximum / ${D.athlete.maxHR-D.athlete.restingHR} bpm reserve. <a class="text-link" href="#zones">HRR zones ↗</a> Verified race results remain in Race performance.</p><p class="caption">Projected targets are a planning scenario for future, unmarked training. They do not establish improved fitness. Weeks 1–4, current/past days, marked dates, races, goal-HM prescriptions, preparation and recovery never accelerate under the scenario. The revised baseline takes effect November 30.</p><a class="text-link" href="#performance">Review race evidence ${icon('arrow')}</a></section></div>${modelReport()}`;
+  const exportSections={
+    athlete:'Athlete profile & fitness baseline',raceResults:'Personal bests & race history',
+    upcomingRaces:'Upcoming races & goals',heartRate:'HR zones & effort guide paces',
+    paceTargets:'Pace targets & progression',workouts:'Training plan & workout details',
+    strengthRecovery:'Strength & recovery guidance',actualPerformance:'Completion records & actual performance',
+    analytics:'Training statistics & weekly mileage',methodology:'Methodology & calculations'
+  };
+  const exportDefaults=()=>({format:'json',range:'entire',start:D.plan[0].from,end:D.plan.at(-1).to,sections:Object.keys(exportSections)});
+  function exportRange(config){
+    if(!config.sections.some(key=>Object.hasOwn(exportSections,key)))throw Error('Select at least one data section.');
+    if(config.range==='entire')return null;
+    if(!D.validDate(config.start)||!D.validDate(config.end))throw Error('Enter a valid start and end date.');
+    if(config.start>config.end)throw Error('Start date must be on or before end date.');
+    return {start:config.start,end:config.end};
   }
-  function renderMore(){return heading('YOUR TRAINING SPACE','A little more intention.','Everything that supports the miles.')+`<div class="more-grid">${['settings','performance','zones','strength','athlete','reports','calendar','workouts'].map(k=>`<a href="#${k}">${icon(k)}<span style="flex:1">${labels[k]}</span>↗</a>`).join('')}</div><section class="coach-card section-space"><p>This is a personal training proposal. It has no wearable connection, medical assessment, or automatic readiness prediction. Progress comes from the training you actually tolerate.</p></section>`;}
-  const renderers={home:renderHome,calendar:renderCalendar,workouts:renderWorkouts,zones:renderZones,reports:renderReports,athlete:renderAthlete,strength:renderStrength,performance:renderPerformance,settings:renderSettings,more:renderMore};
+
+  function buildTrainingExport(config,{now=new Date(),context=modelOptions()}={}){
+    const range=exportRange(config),within=date=>!range||(date>=range.start&&date<=range.end);
+    const weeks=D.plan.map(w=>({...w,days:w.days.filter(d=>within(d.date))})).filter(w=>w.days.length);
+    const sections=Object.keys(exportSections).filter(key=>config.sections.includes(key));
+    const data={
+      schema:'apex.training-plan',schemaVersion:3,exportedAt:now.toISOString(),timeZone:'America/Chicago',
+      units:{distance:'km',duration:'seconds unless labeled minutes',pace:'seconds/km',heartRate:'bpm',weight:'kg',height:'cm',power:'W',cadence:'steps/min',groundContact:'ms',rpe:'0–10'},
+      scope:{mode:config.range,customDatesInclusive:range,planStart:D.plan[0].from,planEnd:D.plan.at(-1).to,sections},
+      interpretation:'Workouts and analytics describe the plan. Completion marks are self-reports. Race results and reported weekly summaries describe actual performance. Progressive paces are coaching prescriptions, with race readiness subject to checkpoint results.',
+      paceMode:'progressive'
+    };
+    const {history:_,...profile}=D.athlete;
+    const weekScope=w=>({week:w.week,campaign:D.campaignRace(w.from).campaign,phase:w.phaseName,from:w.days[0].date,to:w.days.at(-1).date,partial:w.from!==w.days[0].date||w.to!==w.days.at(-1).date});
+    if(sections.includes('athlete'))data.athlete={...profile,watchAutoDetectedLthrBpm:profile.lthr,practicalLt1Bpm:D.coaching.lt1,practicalLt2Bpm:D.coaching.lt2};
+    if(sections.includes('raceResults')){
+      const matches=results().filter(r=>within(r.date)).sort((a,b)=>a.date.localeCompare(b.date));
+      data.raceResults={results:matches.map(r=>({...r,...(Array.isArray(r.outlookSnapshots)?{outlookSnapshots:r.outlookSnapshots.filter(p=>p&&D.validDate(p.asOf)&&within(p.asOf))}:{}),calculatedPace:D.resultPace(r),calculatedPaceSecondsPerKm:r.seconds/r.km})),
+        checkpointRecommendations:D.checkpoints.map(c=>({checkpointId:c.id,assessment:D.checkpointResult(c,matches)})).filter(c=>c.assessment),
+        campaignOutlooks:[D.races.primary,D.races.berlin].map(r=>D.raceOutlook(r,{history:matches,reviews:sections.includes('actualPerformance')?state.weekReviews:[],asOf:[context.today||D.chicagoDate(now),range?.end||'9999'].sort()[0],from:range?.start})),weightedHalfMarathon:D.weightedHalfMarathon(matches),bestsWithinScope:D.performance(matches).estimates.map(e=>({resultId:e.race.id,distanceKm:e.race.km,finishSeconds:e.race.seconds,estimatedHalfMarathonSeconds:e.seconds}))};
+    }
+    if(sections.includes('upcomingRaces'))data.upcomingRaces=raceList().filter(r=>within(r.date)&&r.date>=(context.today||D.chicagoDate(now))).sort((a,b)=>a.date.localeCompare(b.date))
+      .map(r=>({...r,priority:r.role}));
+    if(sections.includes('heartRate'))data.heartRate={
+      restingBpm:profile.restingHR,maximumBpm:profile.maxHR,reserveBpm:profile.maxHR-profile.restingHR,reportedThresholdBpm:profile.lthr,watchAutoDetectedLthrBpm:profile.lthr,practicalLt1Bpm:D.coaching.lt1,
+      zones:D.zones(),operationalZones:D.coaching.operationalZones,practicalLt2Bpm:D.coaching.lt2,effortGuides:D.zoneEffortGuides(),observations:D.paceReferences,previousObservations:[D.priorPaceReferences]
+    };
+    if(sections.includes('paceTargets'))data.paceTargets={
+      historicalByDate:[{effectiveFrom:D.plan[0].from,through:D.plan[3].to,targets:D.targets},{effectiveFrom:D.revision.effective,through:D.plan[5].to,targets:D.targetsForDate(D.revision.effective)}],
+      scenario:{label:'Phase-calibrated pace references',anchor:context.asOf,asOfDate:context.today,weeks:weeks.map(w=>{
+        const date=w.days.at(-1).date;
+        const endOfSelectionTargets=Object.fromEntries(Object.keys(D.targets).map(key=>{
+          const target=D.targetFor({date,id:date,type:key,target:key},{...context,mode:'progressive'});
+          return [key,{pace:target.pace,projected:target.projected}];
+        }));
+        return {...weekScope(w),...D.paceScenario(w.week,context),endOfSelectionTargets};
+      })}
+    };
+    if(sections.includes('workouts'))data.workouts=weeks.map(w=>({...weekScope(w),focus:w.focus,days:w.days.map(d=>{
+      const {strength,...prescription}=d;
+      const {segments,...totals}=D.sessionStats(d,context);
+      const checkpoint=D.checkpoints.find(c=>c.id===d.checkpoint);
+      const alternative=D.alternativeWorkout(d);
+      return {...prescription,categories:D.workoutKinds(d),totals,...(checkpoint?{checkpointDetails:{...checkpoint,...(checkpoint.campaign==='berlin'&&sections.includes('actualPerformance')?{outcome:D.berlinCheckOutcome(checkpoint,(state.weekReviews||[]).find(r=>r.week===w.week&&within(D.plan[w.week-1].from)&&within(D.plan[w.week-1].to)))}:{})}}:{}),
+        ...(alternative?{alternative:{condition:d.alternative.condition,...D.sessionStats(alternative,context)}}:{}),
+        ...(strength?{strengthSession:strength,strengthPrescription:D.strengthFor(strength,d.date)}:{}),
+        ...(d.raceId==='north-shore'?{raceSplits:D.hmSplits}:{}),
+        ...(d.km?{instructions:runningInstructions(d,context),segments:segments.map(segment=>({...segment,phase:segmentPhase(segment),
+          heartRateReference:segment.pace?segmentHeartRate(segment):null,
+          instruction:segment.pace||segment.basis==='included-in-easy-remainder'?null:nonRunningInstruction(d,segment.kind)}))}:{})};
+    })}));
+    if(sections.includes('strengthRecovery'))data.strengthRecovery={
+      sessions:D.strength,exercises:Object.fromEntries(Object.keys(window.APEX_EXERCISES).map(key=>[key,reviewedExercise(key)])),
+      scheduled:weeks.flatMap(w=>w.days.filter(d=>d.strength||d.type==='rest'||d.type==='recovery').map(d=>({date:d.date,title:d.title,strength:d.strength??null,note:d.note??null,...(d.strength?{prescription:D.strengthFor(d.strength,d.date)}:{})}))),
+      recoveryGuidance:recoveryCheck
+    };
+    if(sections.includes('actualPerformance')){
+      const {weeks:actualWeeks,...evidence}=D.trainingEvidence;
+      data.actualPerformance={
+        weeklyReviews:(state.weekReviews||[]).filter(r=>within(D.plan[r.week-1].from)&&within(D.plan[r.week-1].to)),
+        marks:Object.entries(state.done).filter(([date,marked])=>D.validDate(date)&&within(date)&&typeof marked==='boolean')
+          .sort(([a],[b])=>a.localeCompare(b)).map(([date,markedDone])=>({date,markedDone})),
+        reportedWeeklySummaries:{...evidence,weeks:actualWeeks.filter(w=>within(w.from)&&within(w.to))},
+        coverage:'Weekly actual totals are included only when the full reported week fits. Daily run telemetry is unavailable. Race results are in the race history section.'
+      };
+    }
+    if(sections.includes('analytics'))data.analytics=weeks.map(w=>({
+      ...weekScope(w),...D.stats(w,context),categoryDays:D.categoryDays(w)
+    }));
+    if(sections.includes('methodology'))data.methodology={
+      phases:D.phases,revision:D.revision,planReview:D.planReview,sources:D.sources,
+      calculations:[
+        'HRR = maximum HR − resting HR. Zone endpoint = resting HR + HRR × fraction, rounded to bpm.',
+        'Timed segment distance = seconds ÷ midpoint of prescribed pace range. Distance-based segment duration = km × midpoint pace.',
+        'Scheduled km includes work, between-rep jogs, lead-in and easy remainder. All-in adds running warm-up and cool-down once.',
+        'Weekly duration rounds after summing unrounded running seconds. Distance display rounds to four decimals.',
+        'Category days give each date one primary category: Race > Long Run > Speed > Easy > Strength > Rest. Run and strength session counts remain independent.',
+        'Weeks 1–5 retain the historical scheduled-distance split. From Week 6, easy distance and time include easy preparation, jogs and Z2 portions of mixed runs.',
+        'Race equivalent: finish seconds × (target distance / result distance)^1.06.',
+        'Progressive mode uses explicit phase pace ranges from Week 7, with session-specific overrides. Weighted HM estimate normalizes weights by race distance and uses an exponent of 1.09 at 30 km/week or less, falling linearly to 1.06 at 45 or above.'
+      ]
+    };
+    return data;
+  }
+
+  function trainingMarkdown(data){
+    const clean=value=>String(value??'').replace(/[\r\n]+/g,' ').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))
+      .replace(/[\\|`*_\[\]~!#]/g,c=>'\\'+c);
+    const label=key=>key.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,c=>c.toUpperCase());
+    const scalar=value=>value==null||typeof value!=='object'||Array.isArray(value)&&value.every(v=>v==null||typeof v!=='object');
+    const cell=value=>clean(Array.isArray(value)?value.join(' · '):value);
+    const table=(headers,rows)=>[
+      '| '+headers.map(clean).join(' | ')+' |',
+      '| '+headers.map(()=>'---').join(' | ')+' |',
+      ...rows.map(row=>'| '+row.map(cell).join(' | ')+' |')
+    ].join('\n');
+    function describe(value,depth=3){
+      if(scalar(value))return Array.isArray(value)?value.map(item=>'- '+cell(item)).join('\n'):cell(value);
+      if(Array.isArray(value)){
+        if(value.every(row=>row&&typeof row==='object'&&!Array.isArray(row)&&Object.values(row).every(scalar))){
+          const keys=[...new Set(value.flatMap(Object.keys))];
+          return table(keys.map(label),value.map(row=>keys.map(key=>row[key])));
+        }
+        return value.map((row,index)=>headingFor(row.name||row.title||row.week&&'Week '+row.week||String(index+1),depth)+describe(row,depth+1)).join('\n\n');
+      }
+      const entries=Object.entries(value),flat=entries.filter(([,v])=>scalar(v));
+      const keep=flat.filter(([,v])=>!Array.isArray(v)||v.length<4);
+      return [
+        keep.length?table(['Field','Value'],keep.map(([key,v])=>[label(key),v])):'',
+        ...entries.filter(entry=>!scalar(entry[1])||Array.isArray(entry[1])&&entry[1].length>=4)
+          .map(([key,v])=>headingFor(label(key),depth)+describe(v,depth+1))
+      ].filter(Boolean).join('\n\n');
+    }
+    function headingFor(title,depth){return '#'.repeat(Math.min(depth,6))+' '+clean(title)+'\n\n';}
+    function workoutWeek(week){
+      return headingFor('Week '+week.week+' · '+week.phase,3)+clean(week.from+' to '+week.to+(week.partial?' (partial week)':''))+'\n\n'+clean(week.focus)+'\n\n'+week.days.map(d=>{
+        const lines=[headingFor(d.date+' · '+d.title,4).trimEnd(),d.categories.map(k=>clean(k.subtype)).join(' · ')];
+        if(d.note)lines.push(clean(d.note));
+        if(d.checkpointDetails)lines.push(clean([d.checkpointDetails.id+' · '+d.checkpointDetails.success,d.checkpointDetails.preferred,d.checkpointDetails.fallback,d.checkpointDetails.outcome].filter(Boolean).join(' ')));
+        if(d.alternative)lines.push(
+          headingFor('Conditional alternative',5).trimEnd(),
+          clean(d.alternative.condition+' · '+D.round(d.alternative.allInKm)+' km all-in'),
+          table(['Step','km','Seconds','min/km'],d.alternative.segments.filter(s=>s.pace).map(s=>[s.label,D.round(s.km),D.round(s.seconds),s.pace.map(pace).join('–')]))
+        );
+        if(d.raceSplits)lines.push(table(['km','Official min/km','Watch min/km','HR bpm','Fuel'],
+          d.raceSplits.map(split=>[split.km,pace(split.pace),pace(split.watchPace),split.hr,split.gel])));
+        if(d.strengthPrescription)lines.push(clean(d.strengthPrescription.name),clean(d.strengthPrescription.focus),table(['Exercise','Dose'],d.strengthPrescription.exercises));
+        if(d.segments){
+          lines.push(clean(D.round(d.totals.allInKm)+' km all-in · approximately '+d.totals.allInMinutes+' min running'));
+          for(const phase of ['preparation','execution','recovery']){
+            lines.push(headingFor(label(phase),5).trimEnd(),clean(d.instructions[phase]));
+            const rows=d.segments.filter(s=>s.phase===phase).map(s=>[
+              s.instruction?s.label+' · '+s.instruction:s.label,s.basis,s.pace?D.round(s.km):null,s.pace?Math.round(s.seconds):null,
+              s.pace?s.pace.map(pace).join('–'):null,s.heartRateReference,s.rpe,
+              s.projected?'Phase target':s.estimatedPrescription?'Illustrative estimate' :'Prescribed'
+            ]);
+            if(rows.length)lines.push(table(['Step','Basis','km','Seconds','min/km','HR reference','RPE','Target status'],rows));
+          }
+        }
+        return lines.filter(Boolean).join('\n\n');
+      }).join('\n\n');
+    }
+    const {scope,units,schema,schemaVersion,exportedAt,timeZone,interpretation,paceMode}=data;
+    const range=scope.customDatesInclusive;
+    const top=['# Apex Training Plan',interpretation,table(['Metadata','Value'],[
+      ['Schema',schema+' v'+schemaVersion],['Exported at',exportedAt],['Calendar time zone',timeZone],
+      ['Date scope',range?range.start+' to '+range.end+' (inclusive)':'Entire plan and available history'],
+      ['Campaign',scope.planStart+' to '+scope.planEnd],['Workout pace mode',paceMode]
+    ]),'### Units',table(['Measure','Unit'],Object.entries(units))];
+    for(const key of scope.sections){
+      const value=data[key];
+      top.push(headingFor(exportSections[key],2).trimEnd(),key==='workouts'&&value.length?value.map(workoutWeek).join('\n\n'):describe(value)||'No records in this selection.');
+    }
+    return top.join('\n\n')+'\n';
+  }
+
+  let exportConfig;
+  const settingsOpen=new Set();
+  function trainingExportPanel(){
+    const config=exportConfig??=exportDefaults();
+    return `<section class="panel settings-card" aria-labelledby="export-plan-title">
+      <div class="settings-card-heading"><span class="settings-icon">${icon('download')}</span><div>
+        <h2 id="export-plan-title">Export Training Plan</h2>
+        <p>Download your plan and selected fitness records.</p>
+      </div></div>
+      <form id="training-export-form" novalidate>
+        <div class="settings-fields">
+          <label class="field"><span>File format</span><select id="export-format" name="format" aria-describedby="export-format-note">
+            <option value="json"${config.format==='json'?' selected':''}>JSON (.json)</option>
+            <option value="md"${config.format==='md'?' selected':''}>Markdown (.md)</option>
+          </select><small id="export-format-note"></small></label>
+          <label class="field"><span>Date range</span><select id="export-range" name="range">
+            <option value="entire"${config.range==='entire'?' selected':''}>Entire Training Plan</option>
+            <option value="custom"${config.range==='custom'?' selected':''}>Custom Date Range</option>
+          </select></label>
+        </div>
+        <div class="settings-fields export-dates" id="export-dates"${config.range==='entire'?' hidden':''}>
+          <label class="field"><span>Start date</span><input type="date" id="export-start" name="start" value="${esc(config.start)}" aria-describedby="export-date-note"></label>
+          <label class="field"><span>End date</span><input type="date" id="export-end" name="end" value="${esc(config.end)}" aria-describedby="export-date-note"></label>
+          <p class="caption" id="export-date-note">Dates are inclusive. Weekly actual totals require a full week. Profile and reference data apply across dates.</p>
+        </div>
+        <details class="settings-disclosure" id="settings-export-data"${settingsOpen.has('settings-export-data')?' open':''}>
+          <summary><span>Data to include</span><span id="export-data-count" class="settings-summary-value"></span></summary>
+          <div class="settings-disclosure-body">
+            <fieldset class="export-sections" aria-label="Data to include">
+              <div class="export-shortcuts">
+                <button class="button secondary" id="export-select-all" type="button" data-action="export-select-all">Select All</button>
+                <button class="button secondary" id="export-deselect-all" type="button" data-action="export-deselect-all">Deselect All</button>
+              </div>
+              <div class="export-options">${Object.entries(exportSections).map(([key,label])=>`<label class="check-field"><input type="checkbox" id="export-section-${key}" name="section" value="${key}"${config.sections.includes(key)?' checked':''}> <span>${esc(label)}</span></label>`).join('')}</div>
+            </fieldset>
+          </div>
+        </details>
+        <p class="form-error" id="export-error" role="alert" tabindex="-1"></p>
+        <div class="export-footer">
+          <p id="export-summary" role="status"></p>
+          <button class="button" id="export-submit" type="submit">${icon('download')} <span id="export-button-label">Export</span></button>
+        </div>
+      </form>
+      <details class="settings-disclosure" id="settings-export-help"${settingsOpen.has('settings-export-help')?' open':''}>
+        <summary>Sharing and Bevel</summary>
+        <div class="settings-disclosure-body"><p class="caption">Files are generated on this device. Review the selected personal data before sharing. Direct JSON or Markdown import into Bevel is unverified.</p>
+        <a class="text-link" href="https://help.bevel.health/en/articles/14207169">Bevel’s training plan guide ${icon('arrow')}</a></div>
+      </details>
+    </section>`;
+  }
+  function updateExportSummary(form){
+    const fields=new FormData(form);
+    exportConfig={format:fields.get('format'),range:fields.get('range'),start:fields.get('start'),end:fields.get('end'),sections:fields.getAll('section')};
+    const custom=exportConfig.range==='custom';
+    const markdown=exportConfig.format==='md';
+    $('#export-dates').hidden=!custom;
+    $('#export-data-count').textContent=exportConfig.sections.length+' of '+Object.keys(exportSections).length+' selected';
+    $('#export-format-note').textContent=markdown?'Readable notes and workout tables.':'Structured data for apps and analysis.';
+    $('#export-button-label').textContent=markdown?'Export Markdown':'Export JSON';
+    $('#export-summary').textContent=[exportConfig.format==='md'?'Markdown':'JSON',
+      exportConfig.sections.length+' of '+Object.keys(exportSections).length+' sections',
+      custom?(exportConfig.start||'Start')+' to '+(exportConfig.end||'End'):'Entire plan and available history'
+    ].join(' · ');
+    $('#export-error').textContent='';
+  }
+  document.addEventListener('change',e=>{
+    const form=e.target.closest('#training-export-form');
+    if(form)updateExportSummary(form);
+  });
+  document.addEventListener('submit',e=>{
+    if(e.target.id!=='training-export-form')return;
+    e.preventDefault();
+    updateExportSummary(e.target);
+    try{
+      const data=buildTrainingExport(exportConfig),markdown=exportConfig.format==='md';
+      const content=markdown?trainingMarkdown(data):JSON.stringify(data,null,2)+'\n';
+      const blob=new Blob([content],{type:markdown?'text/markdown;charset=utf-8':'application/json;charset=utf-8'});
+      const url=URL.createObjectURL(blob),link=document.createElement('a');
+      link.href=url;
+      link.download='apex-training-plan-'+today()+(markdown?'.md':'.json');
+      document.body.append(link);
+      try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+      toast('Export prepared for download.');
+    }catch(error){
+      if(!exportConfig.sections.length)$('#settings-export-data').open=true;
+      const message=$('#export-error');
+      message.textContent=error.message||'Unable to prepare the export.';
+      message.focus();
+    }
+  });
+
+  function renderSettings(){
+    return heading('','Settings','Export your training plan and review your fitness references.')+`<div class="settings-stack">
+      <section class="panel settings-card"><h2>Race calendar</h2><details class="settings-disclosure" id="settings-races"${settingsOpen.has('settings-races')?' open':''}><summary>Events and countdown</summary><label class="field">Countdown focus<select id="primary-race-select"><option value="auto" ${['auto',D.races.primary.id].includes(state.racing.primaryId)?'selected':''}>Follow training campaign</option>${raceList().map(r=>{const id=r===D.races.primary?'focus-north-shore':r.id;return `<option value="${esc(id)}" ${state.racing.primaryId===id?'selected':''}>${esc(r.name)}</option>`;}).join('')}</select></label>${raceList().sort((a,b)=>a.date.localeCompare(b.date)).map(r=>`<p>${esc(r.name)} · ${date(r.date)} · ${esc(r.role)} ${state.racing.races.includes(r)?`<button class="button secondary" data-action="remove-race" data-id="${esc(r.id)}">Remove</button>`:''}</p>`).join('')}<button class="button secondary" data-action="add-race">Add upcoming race</button></details></section>
+      ${trainingExportPanel()}
+      <section class="panel settings-card" aria-labelledby="settings-references-title">
+        <div class="settings-card-heading"><span class="settings-icon">${icon('athlete')}</span><div>
+          <h2 id="settings-references-title">Fitness References</h2>
+          <p>${D.athlete.restingHR} bpm resting · ${D.athlete.maxHR} bpm max · ${D.athlete.maxHR-D.athlete.restingHR} bpm HR reserve</p>
+        </div></div>
+        <details class="settings-disclosure" id="settings-bevel"${settingsOpen.has('settings-bevel')?' open':''}>
+          <summary>Observed Bevel paces</summary>
+          <div class="settings-disclosure-body">${observedPaceReferences()}</div>
+        </details>
+        <div class="settings-links"><a class="text-link" href="#zones">View HR zones ${icon('arrow')}</a>
+          <a class="text-link" href="#performance">Review race evidence ${icon('arrow')}</a></div>
+      </section>
+    </div>`;
+  }
+  function renderMore(){return heading('','More','')+`<div class="more-grid">${['settings','zones','strength','athlete','calendar','workouts'].map(k=>`<a href="#${k}">${icon(k)}<span style="flex:1">${labels[k]}</span>↗</a>`).join('')}</div>`;}
+  const renderers={home:renderHome,calendar:renderCalendar,workouts:renderWorkouts,zones:renderZones,athlete:renderAthlete,strength:renderStrength,performance:renderPerformance,settings:renderSettings,more:renderMore};
   function prepareTables(root){
     root.querySelectorAll('.table-wrap').forEach(wrap=>{
       if(wrap.scrollWidth<=wrap.clientWidth){wrap.removeAttribute('tabindex');wrap.removeAttribute('role');wrap.removeAttribute('aria-label');return;}
@@ -298,19 +746,39 @@
     const active=document.activeElement;
     const focusId=!focus&&active?.id&&$('#main').contains(active)?active.id:null;
     const stepDelta=!focus&&active?.dataset?.action==='step'?active.dataset.delta:null;
+    for(const disclosure of document.querySelectorAll('.settings-stack details[id]')){
+      if(disclosure.open)settingsOpen.add(disclosure.id);
+      else settingsOpen.delete(disclosure.id);
+    }
+    const oldAnalytics=$('.analytics-shell');
+    const openSections=new Map();
+    if(oldAnalytics&&!focus){
+      for(const detail of oldAnalytics.querySelectorAll('details')){
+        openSections.set(detail.querySelector('summary').textContent,detail.open);
+      }
+    }
     pendingStorageRefresh=false;nav();$('#main').innerHTML=renderers[state.route]();document.title=`${labels[state.route]} · Apex`;
+    const newAnalytics=$('.analytics-shell');
+    if(newAnalytics&&oldAnalytics?.dataset.campaign===newAnalytics.dataset.campaign){
+      for(const detail of newAnalytics.querySelectorAll('details')){
+        const key=detail.querySelector('summary').textContent;
+        if(openSections.has(key))detail.open=openSections.get(key);
+      }
+    }
     if(focus){$('#main').focus({preventScroll:true});window.scrollTo({top:0,behavior:'instant'});}
     if(focusId)document.getElementById(focusId)?.focus({preventScroll:true});
     else if(stepDelta)document.querySelector(`[data-action="step"][data-delta="${stepDelta}"]`)?.focus({preventScroll:true});
+    const exportForm=$('#training-export-form');if(exportForm)updateExportSummary(exportForm);
     prepareTables($('#main'));bindSwipe();
   }
   function route(){
     const key=location.hash.slice(1)||'home';
-    state.route=Object.hasOwn(renderers,key)?key:'home';
+    const canonical=key==='reports'?'performance':key;
+    state.route=Object.hasOwn(renderers,canonical)?canonical:'home';
     if($('#detail-dialog').open)$('#detail-dialog').close();
     render(true);
   }
-  function setWeek(n){state.week=Math.max(1,Math.min(31,n));state.followToday=false;if(state.phase!=='all'&&week().phase!==state.phase)state.phase='all';render();}
+  function setWeek(n){state.week=Math.max(1,Math.min(D.plan.length,n));state.followToday=false;if(state.phase!=='all'&&week().phase!==state.phase)state.phase='all';render();}
   function showDialog(title,html,context='WORKOUT DETAILS',dayId=null){
     const dialog=$('#detail-dialog');
     if(!dialog.open){
@@ -355,23 +823,24 @@
     if(!options.navigating||!workoutBounds)workoutBounds={from:id<D.plan[0].from?id:D.plan[0].from,to:id>D.plan.at(-1).to?id:D.plan.at(-1).to};
     if(id<workoutBounds.from||id>workoutBounds.to)return;
     const d=D.workoutOn(id),events=raceList().filter(r=>r.date===id&&r.id!==d?.raceId);
-    const eventNotes=events.length?`<section class="protocol"><h3>Events on this date</h3>${events.map(r=>`<p>${esc(r.name)} · ${fmt(r.km)} km · ${r.id===primaryRace().id?'Primary':'Secondary'} event. This event does not replace or add to the coached workout; review your schedule.</p>`).join('')}</section>`:'';
+    const eventNotes=events.length?`<section class="protocol"><h3>Events on this date</h3>${events.map(r=>`<p>${esc(r.name)} · ${fmt(r.km)} km · ${r.role==='primary'?'Primary':'Secondary'} event. This event does not replace or add to the coached workout; review your schedule.</p>`).join('')}</section>`:'';
     if(!d){
       showWorkoutDate(id,`<div class="dialog-body"><h2>No scheduled activities</h2><p class="caption">${date(id,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</p><p>No training session is prescribed for this date. The coached calendar runs ${date(D.plan[0].from)}–${date(D.plan.at(-1).to,{month:'short',day:'numeric',year:'numeric'})}. No running distance or completion mark is added.</p>${eventNotes}</div>`,options);return;
     }
-    const t=target(d),strength=d.strength?D.strength[d.strength]:null;
+    const t=target(d),strength=d.strength?D.strengthFor(d.strength,d.date):null;
     const estimate=d.km?session(d).allInMinutes:strength?.minutes;
-    const header=`<div class="dialog-hero"><span class="pill">${esc(classificationLabel(d))} · ${date(d.date,{weekday:'short',month:'short',day:'numeric'})}</span><h2 id="dialog-title">${esc(d.title)}</h2><div class="stats-three"><div><strong>${d.km?fmt(D.round(session(d).allInKm)):strength?strength.minutes:'—'} <small>${d.km?'km':strength?'min':''}</small></strong><span>${d.km?'Total planned running':strength?'Approx. session':'No running'}</span></div><div><strong>${d.km?(d.type==='race'?(d.raceId==='north-shore'?'&lt;2:00':'Assess'):estimate):'—'} <small>${d.km&&d.type!=='race'?'min':''}</small></strong><span>${d.type==='race'?(d.raceId==='north-shore'?'Goal, not prediction':'Effort-led tune-up'):d.km?'All-in running estimate':'Recovery focus'}</span></div><div><strong>${d.km?d.type==='race'?'Effort':d.work?'Blocks':t.rpe.split(' /')[0]:'Easy'}</strong><span>${d.km?'Effort-led execution':'Leave energy in reserve'}</span></div></div></div>`;
+    const header=`<div class="dialog-hero"><span class="pill">${d.checkpoint?d.checkpoint+' · ':''}${esc(classificationLabel(d))} · ${date(d.date,{weekday:'short',month:'short',day:'numeric'})}</span><h2 id="dialog-title">${esc(d.title)}</h2><div class="stats-three"><div><strong>${d.km?fmt(D.round(session(d).allInKm)):strength?strength.minutes:'—'} <small>${d.km?'km':strength?'min':''}</small></strong><span>${d.km?'Total planned running':strength?'Approx. session':'No running'}</span></div><div><strong>${d.km?(d.type==='race'?(d.raceId==='north-shore'?'&lt;2:00':'Assess'):estimate):'—'} <small>${d.km&&d.type!=='race'?'min':''}</small></strong><span>${d.type==='race'?(d.raceId==='north-shore'?'Goal, not prediction':'Effort-led tune-up'):d.km?'All-in running estimate':'Recovery focus'}</span></div><div><strong>${d.km?d.type==='race'?'Effort':d.work?'Blocks':t.rpe.split(' /')[0]:'Easy'}</strong><span>${d.km?'Effort-led execution':'Leave energy in reserve'}</span></div></div></div>`;
     let body='';
-    if(d.type==='rest')body=protocol('01','Make space for recovery',esc(d.note))+protocol('02','Check the whole picture','Notice unusual fatigue, poor sleep, persistent soreness, illness, worsening pain, and changes in effort or resting HR. One number cannot diagnose overtraining. Rest or reduce the next session when several signals worsen.');
+    if(d.type==='rest')body=protocol('01','Make space for recovery',esc(d.note))+protocol('02','Check the whole picture',recoveryCheck);
     else if(d.type==='strength')body=strengthBody(d.strength,id,d.note);
-    else body=segmentDetails(d)+(strength?strengthBody(d.strength,id):'');
-    const content=body+eventNotes;
+    else body=segmentDetails(d,{mode:'progressive'})+(strength?strengthBody(d.strength,id):'');
+    const checkpoint=D.checkpoints?.find(item=>item.id===d.checkpoint);
+    const content=body+eventNotes+(checkpoint?`<section class="protocol"><h3>${checkpoint.id} · Checkpoint criteria</h3>${checkpointGuidance(checkpoint)}</section>`:'');
     showWorkoutDate(id,header+`<div class="dialog-body">${content}<button class="button dialog-action" data-action="toggle-done" data-id="${d.id}">${icon(done(d)?'check':'calendar')}${done(d)?'Marked done · undo':'Mark this session done'}</button><p class="caption" style="text-align:center">Optional manual mark · saved only in this browser</p></div>`,options);
   }
 
-  function strengthBody(key,id='',note=''){
-    const s=D.strength[key];return `<section class="protocol"><div class="protocol-heading"><span class="protocol-number">${icon('strength')}</span><h3>${esc(s.name)}</h3></div><p>${esc(s.focus)}. ${esc(note||'Leave 2–3 reps in reserve; stop if form deteriorates or pain increases.')}</p><div class="exercise-tabs">${s.exercises.map(([key,sets])=>`<button data-action="exercise" data-exercise="${esc(key)}" data-return="${id}">${esc(key)}<small class="muted" style="display:block">${sets}</small></button>`).join('')}</div><p class="caption">${key==='reset'?'Gentle bodyweight technique only.':key==='A'?'Begin with 2 sets. Add the third only when running and recovery remain normal. Use reset mobility or full rest after a demanding quality day.':'Keep this session light; do not chase fatigue before the long run.'}</p></section>`;
+  function strengthBody(key,id='',note='',trainingDate=id||today()){
+    const s=D.strengthFor(key,trainingDate);return `<section class="protocol"><div class="protocol-heading"><span class="protocol-number">${icon('strength')}</span><h3>${esc(s.name)}</h3></div><p>${esc(s.focus)} ${esc(note||'Leave 2–3 reps in reserve; stop if form deteriorates or pain increases.')}</p><div class="exercise-tabs">${s.exercises.map(([key,sets])=>`<button data-action="exercise" data-exercise="${esc(key)}" data-return="${id}">${esc(key)}<small class="muted" style="display:block">${sets}</small></button>`).join('')}</div><p class="caption">${key==='reset'?'Gentle bodyweight technique only.':key==='A'?'Use the listed dose. Choose gentle mobility or rest if the prior run leaves fatigue.':'Keep this session light; do not chase fatigue before the long run.'}</p></section>`;
   }
   function movementSvg(key,ex,compact=false){
     // Shared proportions, separate limb positions, two static teaching frames. No animation/assets.
@@ -402,7 +871,7 @@
       finish={...stand,head:[130,28],shoulder:[130,52],hip:[130,111],nearLeg:[[130,111],[147,149],[151,185],[170,199]],farLeg:[[130,111],[113,149],[112,185],[131,199]],nearArm:[[136,55],[148,90],[150,121]],farArm:[[124,55],[112,90],[111,121]]};arrow='M190 177v-32m-5 5 5-5 5 5';
     }else if(key==='dead-bugs'){
       start={head:[45,175],shoulder:[68,178],hip:[132,180],nearLeg:[[132,180],[132,130],[171,130],[184,130]],farLeg:[[132,180],[119,132],[155,132]],nearArm:[[72,175],[75,136],[76,102]],farArm:[[76,176],[96,138],[98,107]]};
-      finish={...start,nearLeg:[[132,180],[173,184],[211,190],[229,190]],nearArm:[[72,175],[41,144],[15,135]]};arrow='M192 119q28 25 22 51m-4-6 4 6 6-4';
+      finish={...start,nearLeg:[[132,180],[173,184],[211,190],[229,190]],farArm:[[76,176],[41,144],[15,135]]};arrow='M192 119q28 25 22 51m-4-6 4 6 6-4';
     }else if(key==='bird-dogs'){
       start={head:[65,110],shoulder:[92,119],hip:[168,121],nearLeg:[[168,121],[169,194],[213,194],[230,199]],farLeg:[[168,122],[180,194],[218,194]],nearArm:[[92,119],[88,160],[85,199]],farArm:[[98,119],[103,160],[106,199]]};
       finish={...start,farLeg:[[168,121],[208,118],[247,118],[257,118]],nearArm:[[92,119],[52,109],[17,108]]};arrow='M205 91h32m-5-5 5 5-5 5';
@@ -420,11 +889,13 @@
       finish={...start,nearArm:[[119,117],[111,139],[79,142]],farArm:[[111,117],[118,148],[84,148]]};arrow='M161 101q-22-23-44-5m1-7-1 7 7 1';
     }
     const poly=(points,width,color)=>`<polyline points="${points.map(p=>p.join(',')).join(' ')}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
-    const figure=(p,prop)=>`${poly(p.farLeg,12,'#69745f')}${poly(p.farArm,9,'#69745f')}${poly([p.shoulder,p.hip],20,'#efa086')}${poly(p.nearLeg,13,'#d2d7c5')}${poly(p.nearArm,10,'#d2d7c5')}${poly([[p.head[0],p.head[1]+10],p.shoulder],9,'#d2d7c5')}<circle cx="${p.head[0]}" cy="${p.head[1]}" r="12" fill="#e5e7dc"/>${[p.hip,p.nearLeg[1],p.nearArm[1]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="3" fill="#282e23"/>`).join('')}${prop}`;
-    const frame=(p,prop,offset,showArrow)=>`<g transform="translate(${offset},0)"><path d="M18 203h244" stroke="#555e4b" stroke-width="2"/>${figure(p,prop)}${showArrow?`<path d="${arrow}" fill="none" stroke="#b8c79c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`:''}</g>`;
-    const crops={'clamshells':[120,96],'forearm planks':[105,111],'russian twists':[65,151],'dead-bugs':[85,131],'bird-dogs':[85,131],'side-planks':[35,181]};
-    const [top,height]=crops[key]||[5,211];
-    return compact?`<svg viewBox="0 ${top} 280 ${height}" aria-hidden="true" focusable="false">${frame(finish,propsFinish,0,false)}</svg>`:`<svg viewBox="0 ${top} 560 ${height}" role="img" aria-label="${esc(key)}: setup on the left, controlled movement on the right; follow the written technique cues"><g opacity=".7">${frame(start,propsStart,0,false)}</g>${frame(finish,propsFinish,280,true)}</svg>`;
+    const figure=(p,prop)=>`${poly(p.farLeg,12,'#737a70')}${poly(p.farArm,9,'#737a70')}${poly([p.shoulder,p.hip],23,'#e09b83')}${poly(p.nearLeg,14,'#d4d8c9')}${poly(p.nearArm,10,'#d4d8c9')}${poly([p.hip,p.nearLeg[1]],16,'#9ba98e')}${poly([[p.head[0],p.head[1]+10],p.shoulder],8,'#d4d8c9')}<circle cx="${p.head[0]}" cy="${p.head[1]}" r="12" fill="#eadaca"/>${prop}`;
+    const points=[start,finish].flatMap(p=>[p.head,...p.nearArm,...p.farArm,...p.nearLeg,...p.farLeg]);
+    const top=Math.min(...points.map(p=>p[1]))-17;
+    const center=(Math.min(...points.map(p=>p[0]))+Math.max(...points.map(p=>p[0])))/2;
+    const view=`${Math.min(5,center-140)} ${top} 280 ${215-top}`;
+    const frame=(p,prop,x,motion)=>`<svg x="${x}" y="6" width="270" height="188" viewBox="${view}" preserveAspectRatio="xMidYMid meet"><g class="movement-frame"><path d="M15 204h248" stroke="#555e4b" stroke-width="2"/>${figure(p,prop)}${motion?`<path d="${arrow}" fill="none" stroke="#f4b19b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`:''}</g></svg>`;
+    return compact?`<svg viewBox="0 0 280 200" aria-hidden="true" focusable="false">${frame(finish,propsFinish,5,false)}</svg>`:`<svg viewBox="0 0 560 200" role="img" aria-label="${esc(key)}: setup on the left, controlled movement on the right; follow the written technique cues"><path d="M280 18v164" stroke="#485043"/>${frame(start,propsStart,4,false)}${frame(finish,propsFinish,286,true)}</svg>`;
   }
   function anatomyGroups(key){
     const groups={
@@ -475,24 +946,15 @@
     const section=(title,text)=>`<section><h3>${title}</h3><p>${esc(text)}</p></section>`;
     showDialog(key,`<div class="dialog-body">${back?`<button class="button secondary dialog-back" data-action="workout" data-id="${back}">← Back to session</button>`:''}<span class="eyebrow">MOVEMENT LIBRARY</span><h2 id="dialog-title" style="margin-top:10px;text-transform:capitalize">${esc(key)}</h2><figure class="exercise-visual">${movementSvg(key,ex)}<figcaption><span class="movement-steps"><span>1 · Setup</span><span>2 · Controlled movement</span></span>Follow the written cues; range and resistance remain individual.</figcaption></figure><figure class="exercise-visual">${anatomySvg(ex,key)}<figcaption><span class="anatomy-directions"><span>FRONT</span><span>BACK</span></span><span class="accent">● Primary muscles</span> &nbsp; <span class="sage">● Secondary groups</span><br>Muscle regions; deep structures are not individually outlined.</figcaption></figure><div class="modal-copy">${section('Technique cues',ex.cues)}${section('Primary muscles',ex.primaryLabel)}${section('Secondary stabilizers',ex.secondaryLabel)}${section('Why it supports running',ex.benefits)}${section('Watch for',ex.mistakes)}${section('Make it easier',ex.mod)}${section('Progress when ready',ex.prog)}</div><p class="caption">Use a comfortable pain-free range and leave 2–3 reps in reserve. Begin light; stop if symptoms worsen. Written muscle lists include deep stabilizers beyond the illustrated regions.</p></div>`,'STRENGTH & MOVEMENT');
   }
-  const nutritionTable=()=>`<div class="table-wrap"><table><thead><tr><th>Day demand</th><th>g/kg/day</th><th>At 56.5 kg</th></tr></thead><tbody><tr><th>Rest / light</th><td>3–5</td><td>170–283 g</td></tr><tr><th>Moderate · ~1 hour</th><td>5–7</td><td>283–396 g</td></tr><tr><th>Demanding · 1–3 hours</th><td>6–10</td><td>339–565 g</td></tr></tbody></table></div>`;
-  function openReport(key){
-    let title,body;
-    if(key==='baseline'){
-      title='Start with evidence, not a promise.';body=`${observedPaceReferences()}<p>The earlier Z2 ≈6:45/km and Z3 ≈5:30/km self-reports remain historical context. Latest observations do not prove a new threshold or half-marathon readiness.</p><h3>What the recorded races suggest</h3><div class="table-wrap"><table><thead><tr><th>Recorded race</th><th>Result</th><th>Illustrative HM</th></tr></thead><tbody>${results().map(r=>`<tr><th>${esc(r.name)}<small>${fmt(r.km)} km ${esc(r.distanceBasis||'recorded')}</small></th><td>${duration(r.seconds)}</td><td>${duration(D.predict(r.seconds,r.km))}</td></tr>`).join('')}</tbody></table></div><p>Model: T₂ = T₁ × (D₂/D₁)^1.06. This common Riegel exponent is a rough illustration, not a personal prediction. The 5K / 10K personal bests imply ${duration(D.performance(results()).low)}–${duration(D.performance(results()).high)} for the HM; the retained 15K adds longer-distance context. This spread is not a confidence interval. Race conditions and endurance differ; see Race performance for derived versus reported paces. Weekly totals and normal recovery are self-reported; no individual-session log, injury history or new threshold test has been supplied. ${trainingEvidenceDetails()}</p><h3>What would strengthen the case?</h3>${milestones()}<p><a href="${D.sources.find(s=>s.id==='readiness').url}" target="_blank" rel="noopener noreferrer">Race-model research ↗</a></p>`;
-    }else if(key==='race'){
-      title='A patient start. An honest finish.';body=`<span class="pill green">TUNE-UP · MARCH 21, 2027</span><h3>Bank of America Shamrock Shuffle · 8K</h3><p>Race on current fitness. Open controlled for 2 km, settle into sustainable effort, then reassess in the final 2 km. The old 40:45 target is retired. Around 43 minutes is an encouraging model signal, not a prerequisite or guarantee for June.</p><a href="${D.races.tuneup.url}" target="_blank" rel="noopener noreferrer">Official event date ↗</a><div class="rule"></div><span class="pill green">SECONDARY · MAY 8, 2027</span><h3>Cinco de Miler · 5 miles</h3><p>Only hard work in W27; 5:40–5:55/km is an illustrative controlled guide, not a required result. Sunday becomes optional 5 km recovery and W28 Tuesday stays easy. Skip running if recovery is incomplete.</p><a href="${D.races.cinco.url}" target="_blank" rel="noopener noreferrer">Official Cinco details ↗</a><div class="rule"></div><span class="pill coral">PRIMARY RACE · JUNE 6, 2027</span><h3>North Shore Classic · 21.0975 km</h3><p>The exact two-hour cutoff is 5:41.273/km. Even 5:41/km leaves very little margin. If recent results and training support it, aim around 5:38–5:40/km on the measured course, with manual lap awareness rather than chasing instant GPS pace.</p><ul><li>KM 1–2: approximately 5:45/km, controlled and relaxed.</li><li>KM 3–16: settle near 5:38–5:40/km only if comfortable.</li><li>After KM 16: maintain or gradually increase effort if sustainable. No required sprint or fixed high-HR target.</li></ul><p>Heat, wind, hills, or poor recovery can change the right effort. If the milestones are missing, run by controlled effort and prioritize finishing well. Fuel with a practiced 30–60 g carbohydrate/hour; do not bank time early.</p><a href="${D.races.primary.url}" target="_blank" rel="noopener noreferrer">Official primary race information ↗</a>`;
-    }else if(key==='nutrition'){
-      title='Fuel the work. Support the recovery.';body=`<p>At 56.5 kg, use the following starting ranges. Match food to the full day, including running warm-ups/cool-downs excluded from scheduled mileage. Grams refer to carbohydrate, not food weight; food, drinks, and gels all count.</p>${nutritionTable()}<h3>Long runs & race rehearsal</h3><p>For prolonged running, practice 30–60 g/hour. Two 30 g gels over about two hours supply the lower edge; use their labeled carbohydrate content and a practiced schedule. Do not try a new product or larger intake for the first time on race day.</p><h3>The final 36–48 hours</h3><p>Guidance for an event lasting more than 90 minutes is 10–12 g/kg/day: 565–678 g/day at 56.5 kg. Start by rehearsing about 565 g/day, spread over familiar meals and snacks; adjust for gut tolerance, with a sports dietitian if needed. This is not a fixed requirement for every training day. Lower-fiber choices can help comfort before racing.</p><h3>Recovery is more than resting HR</h3><p>Consider sleep, unusual fatigue, soreness, illness, worsening pain, and perceived effort alongside HR trends. A fixed +5 bpm for three days is not a diagnosis. When several signs worsen, rest or replace quality with easy running. Persistent or worsening symptoms warrant individual assessment.</p><p>Drink to thirst and your practiced needs, considering heat and sweat loss. No blanket 2.5 L water requirement or forced water loading is prescribed.</p>${D.sources.filter(s=>['nutrition','loading','recovery'].includes(s.id)).map(s=>`<a href="${s.url}" target="_blank" rel="noopener noreferrer">${s.title} ↗</a>`).join('<br>')}`;
-    }else{
-      title='Built around sustainable progress.';body=`<p>The plan prioritizes easy volume, one purposeful quality session per week and recovery around supporting races. The revised plan keeps four runs and one full Monday rest day in most build weeks. Wednesday technique strength and optional light Friday core support Tuesday quality, Thursday/Saturday easy running and Sunday endurance. Recovery, race and taper weeks add full rest; never fill six days just to meet a rule. Week 27 replaces quality and the long run with Cinco and optional short recovery; Week 28 returns to easy running.</p><div class="phase-list">${D.phases.map((p,i)=>`<div class="phase-row"><span class="phase-num">0${i+1}</span><div><h3>${p.name} · W${p.from}–${p.to}</h3><p>${p.note}</p></div></div>`).join('')}</div><h3>What changed</h3><ul><li>${fmt(Math.max(...D.plan.map(w=>D.stats(w).scheduled)))} km maximum scheduled week; 19 km longest training run. The exact 21.0975 km race is the longest scheduled distance.</li><li>Most long runs stay easy. One controlled quality exposure per week; Week 26’s optional race-pace work moves to the long run and Tuesday is easy.</li><li>Weekly build-phase quality rotates relaxed fartlek, controlled tempo, goal practice and later Norwegian-style 4×4 adaptations after 3×3 and 3×4 progressions. Weeks 1–2 recover from the 15K. No near-max HR target is compulsory; cutbacks and races replace quality where appropriate.</li><li>Wednesday technique-first strength and optional gentle Friday core replace heavy strength before the long run.</li><li>Weeks 29–31 reduce load. W30 has ${fmt(D.stats(D.plan[29]).trainingOnly)} km scheduled training versus ${fmt(Math.max(...D.plan.map(w=>D.stats(w).scheduled)))} km scheduled peak. Including preparation: ${fmt(D.stats(D.plan[29]).allIn)} km versus ${fmt(Math.max(...D.plan.map(w=>D.stats(w).allIn)))} km all-in peak (about ${Math.round(100*(1-D.stats(D.plan[29]).allIn/Math.max(...D.plan.map(w=>D.stats(w).allIn))))}% lower). W31 has 9 km training plus the race; the race is shown separately.</li></ul><h3>Week 5 revision</h3><p>${esc(D.revision.note)} Week 5 starts at 28 km all-in with a 9 km long run, close to the reported recent baseline. Later additions combine easy weekday distance and gradual long runs; W22/23/25/26 reach 16/17/18/18.5 km before the existing 19 km maximum. Race/post-race weeks retain their mileage. Quality durations and repetition counts are retained while steady/tempo paces are slightly more conservative. Do not increase both running load and intensity to chase a zone average.</p><h3>The 10% guideline has context</h3><p>Prefer modest increases, but compare recovery rebounds to the recent tolerated baseline too. Inspect individual long-run progression, actual all-in running, fatigue, and missed weeks. A percentage alone does not guarantee safety.</p><p>W3/W4 self-reports provide a recent 28.2/27.2 km baseline, with 10/9 km longest runs and normal recovery; this is not independently verified telemetry. Start at the load you can comfortably tolerate; repeat or shorten a week rather than forcing progression. The 31-week calendar is a proposed path, not a command to catch up.</p>`;
-    }
-    showDialog(title,`<div class="dialog-body"><span class="eyebrow">APEX COACH NOTES</span><h2 id="dialog-title" style="margin:11px 0 23px">${title}</h2><div class="modal-copy">${body}</div></div>`,'COACH REPORT');
-  }
   document.addEventListener('click',e=>{
     if(e.target.closest('.skip-link')){e.preventDefault();$('#main').focus();return;}
     const el=e.target.closest('[data-action]');if(!el)return;
     const action=el.dataset.action;
+    if(action==='export-select-all'||action==='export-deselect-all'){
+      const form=el.closest('form');
+      for(const checkbox of form.querySelectorAll('input[name="section"]'))checkbox.checked=action==='export-select-all';
+      updateExportSummary(form);
+    }
     if(action==='arc-current'){state.arcWeek=null;render();$('#arc-week-slider')?.focus({preventScroll:true});}
     if(action==='add-result')openResultForm();
     if(action==='reset-workouts'){state.type='all';state.subtype='all';state.scope='all';state.query='';render();$('#workout-search').focus({preventScroll:true});}
@@ -501,6 +963,8 @@
     if(action==='remove-race'){state.racing.races=state.racing.races.filter(r=>r.id!==el.dataset.id);if(state.racing.primaryId===el.dataset.id)state.racing.primaryId=D.races.primary.id;const saved=saveRacing();render();document.querySelector('[data-action="add-race"]').focus();toast(saved?'Added race removed from this browser.':'Updated for this visit only.');}
     if(action==='month-step'){const month=D.shiftMonth(state.month,Number(el.dataset.delta));if(month){state.month=month;state.followMonth=false;render();document.querySelector('[data-action="month-step"][data-delta="'+el.dataset.delta+'"]')?.focus({preventScroll:true});}}
     if(action==='month-today'){state.month=today().slice(0,7);state.followMonth=true;render();document.querySelector('[data-action="month-today"]')?.focus({preventScroll:true});}
+    if(action==='weekly-review')editWeeklyReview(Number($('#review-week').value));
+    if(action==='hero-race'){state.heroRace=el.dataset.id;render();document.querySelector('[data-action="hero-race"][aria-pressed="true"]')?.focus();}
     if(action==='workout')openWorkout(el.dataset.id);
     if(action==='workout-day'&&workoutDate){
       const next=shiftWorkoutDate(workoutDate,Number(el.dataset.delta));
@@ -508,10 +972,9 @@
     }
     if(action==='step')setWeek(state.week+Number(el.dataset.delta));
     if(action==='select-week'){state.week=Number(el.dataset.week);state.phase='all';state.followToday=false;location.hash='calendar';if(state.route==='calendar')render(true);}
-    if(action==='today'){state.week=D.currentWeek()||(today()<D.plan[0].from?1:31);state.phase='all';state.followToday=true;render();document.querySelector('[data-action="today"]')?.focus({preventScroll:true});if(!D.currentWeek())toast(today()<D.plan[0].from?'The campaign has not started. Showing week 1.':'The campaign has ended. Showing race week.');}
+    if(action==='today'){state.week=D.currentWeek()||(today()<D.plan[0].from?1:D.plan.length);state.phase='all';state.followToday=true;render();document.querySelector('[data-action="today"]')?.focus({preventScroll:true});if(!D.currentWeek())toast(today()<D.plan[0].from?'The campaign has not started. Showing week 1.':'The campaign has ended. Showing race week.');}
     if(action==='exercise')openExercise(el.dataset.exercise,el.dataset.return||'');
-    if(action==='strength-session')showDialog(D.strength[el.dataset.session].name,`<div class="dialog-body"><h2 id="dialog-title" style="margin-bottom:20px">${D.strength[el.dataset.session].name}</h2>${strengthBody(el.dataset.session)}</div>`,'STRENGTH SESSION');
-    if(action==='report')openReport(el.dataset.report);
+    if(action==='strength-session')showDialog(D.strength[el.dataset.session].name,`<div class="dialog-body"><h2 id="dialog-title" style="margin-bottom:20px">${D.strength[el.dataset.session].name}</h2>${strengthBody(el.dataset.session,'','',week().from)}</div>`,'STRENGTH SESSION');
     if(action==='toggle-done'){
       const id=el.dataset.id;state.done[id]=!state.done[id];const saved=saveProgress();render();openWorkout(id,{navigating:true});toast(saved?(state.done[id]?'Session manually marked done.':'Done mark removed.'):'Marked for this visit only; browser storage is unavailable.');
     }
@@ -521,16 +984,23 @@
   });
   document.addEventListener('change',e=>{
     if(e.target.id==='arc-week-slider'){state.arcWeek=Number(e.target.value);render();}
-    if(e.target.id==='settings-week-select'){state.settingsWeek=Number(e.target.value);render();}
-    if(e.target.id==='pace-mode-select'){state.paceMode=e.target.value==='projected'?'projected':'baseline';if(state.paceMode==='projected')state.scenarioAnchor=today();render();toast(state.paceMode==='projected'?'Conditional future scenario enabled. No fitness gain is verified.':'Baseline coaching targets restored.');}
-    if(e.target.id==='primary-race-select'){state.racing.primaryId=e.target.value;const saved=saveRacing();render();toast(saved?'Primary focus updated. Review the coached calendar before changing training.':'Primary focus updated for this visit only.');}
+    if(e.target.id==='analytics-race'){state.analyticsRace=e.target.value;state.analyticsWeek=null;render();}
+    if(e.target.id==='analytics-metric'){state.analyticsMetric=e.target.value;render();}
+    if(e.target.id==='analytics-week'){state.analyticsWeek=Number(e.target.value);render();}
+    if(e.target.id==='primary-race-select'){state.heroRace=null;state.racing.primaryId=e.target.value;const saved=saveRacing();render();toast(saved?'Primary focus updated. Review the coached calendar before changing training.':'Primary focus updated for this visit only.');}
     if(e.target.id==='phase-select'){state.phase=e.target.value;if(state.phase!=='all'&&week().phase!==state.phase)state.week=D.phases.find(p=>p.id===state.phase).from;state.followToday=false;render();}
     if(e.target.id==='week-select')setWeek(Number(e.target.value));
     if(e.target.id==='scope-select'){state.scope=e.target.value;render();}
     if(e.target.id==='type-select'){state.type=e.target.value;state.subtype='all';render();}
     if(e.target.id==='subtype-select'){state.subtype=e.target.value;render();}
   });
-  document.addEventListener('input',e=>{if(e.target.id==='workout-search'){state.query=e.target.value;const position=e.target.selectionStart;render();const input=$('#workout-search');input.focus();try{input.setSelectionRange(position,position);}catch{}}});
+  document.addEventListener('input',e=>{
+    if(e.target.id!=='workout-search')return;
+    state.query=e.target.value;
+    const matches=workoutMatches();
+    $('#workout-count').textContent=workoutCount(matches);
+    $('#workout-results').innerHTML=workoutResults(matches);
+  });
   $('#close-dialog').addEventListener('click',()=>$('#detail-dialog').close());
   $('#detail-dialog').addEventListener('click',e=>{const r=e.currentTarget.getBoundingClientRect();if(e.target===e.currentTarget&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))e.currentTarget.close();});
   $('#detail-dialog').addEventListener('close',()=>{document.body.style.overflow='';workoutDate=null;workoutBounds=null;if(pendingStorageRefresh)render();refreshDate();const focusTarget=returnFocus?.isConnected?returnFocus:returnSelector?document.querySelector(returnSelector):null;(focusTarget||$('#main')).focus({preventScroll:false});});
@@ -544,13 +1014,14 @@
   let layoutFrame;window.addEventListener('resize',()=>{cancelAnimationFrame(layoutFrame);layoutFrame=requestAnimationFrame(()=>{prepareTables($('#main'));if($('#detail-dialog').open)prepareTables($('#dialog-content'));});});
   window.addEventListener('hashchange',route);
   function syncStorage(e){
-    if(e.key!==null&&!['apex-progress-v2',RACING_KEY].includes(e.key))return;
+    if(e.key!==null&&!['apex-progress-v2',RACING_KEY,REVIEW_KEY].includes(e.key))return;
     // Ignore session-storage events; only same-origin local data is shared.
     if(e.storageArea){try{if(e.storageArea!==localStorage)return;}catch{return;}}
     if(e.key===null||e.key==='apex-progress-v2'){
       try{const next=JSON.parse(e.key===null?'{}':e.newValue||'{}');state.done=next&&typeof next==='object'&&!Array.isArray(next)?next:{};}catch{return;}
     }
     if(e.key===null||e.key===RACING_KEY)state.racing=loadRacing(e.key===null?null:e.newValue);
+    if(e.key===null||e.key===REVIEW_KEY)state.weekReviews=loadReviews(e.newValue);
     pendingStorageRefresh=true;
     if(!$('#detail-dialog').open)render();
   }
@@ -558,7 +1029,7 @@
   let previousDate=today(),pendingDateRefresh=false;
   function refreshDate(){
     const current=today();
-    if(current!==previousDate){previousDate=current;pendingDateRefresh=true;if(state.followMonth)state.month=current.slice(0,7);if(state.followToday)state.week=D.currentWeek()||(current<D.plan[0].from?1:31);}
+    if(current!==previousDate){state.heroRace=null;state.analyticsRace=null;state.analyticsWeek=null;previousDate=current;pendingDateRefresh=true;if(state.followMonth)state.month=current.slice(0,7);if(state.followToday)state.week=D.currentWeek()||(current<D.plan[0].from?1:D.plan.length);}
     if(pendingDateRefresh&&!$('#detail-dialog').open){pendingDateRefresh=false;render();}
   }
   setInterval(refreshDate,60000);
