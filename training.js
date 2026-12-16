@@ -663,14 +663,6 @@
     result.easyTimePct=seconds?Math.round(100*groups.easy.seconds/seconds):0;
     return result;
   }
-  function weekProgress(date=chicagoDate(),marks={},options={}){
-    const number=validDate(date)?currentWeek(date):null;if(!number)return null;
-    const w=plan[number-1],total=stats(w,options);
-    // A done mark is not measured mileage or proof that optional preparation was performed.
-    const marked=w.days.filter(d=>d.km>0&&marks[d.id]===true&&d.date<=date);
-    const markedMain=round(marked.reduce((n,d)=>n+d.km,0));
-    return {week:number,from:w.from,to:w.to,plannedMain:total.scheduled,plannedAllIn:total.allIn,extra:total.extra,markedMain,markedRuns:marked.length,runs:total.runs,percent:total.scheduled?Math.min(100,Math.round(100*markedMain/total.scheduled)):0};
-  }
   const chicagoFormatter=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'});
   function chicagoDate(now=new Date()) {
     const bangkok=new Date(now.getTime()+7*3600000).toISOString().slice(0,10);
@@ -842,8 +834,38 @@
       row.longMinutes<=(plan[row.week-1].days[6].capMinutes||180)&&(row.longestKm>=plan[row.week-1].days[6].km||row.longMinutes===(plan[row.week-1].days[6].capMinutes||180))&&row.longHR<=coaching.lt1&&row.longRpe<=3&&row.carbs>=30&&row.fuel==='both tolerated'&&row.recovery==='normal';
     return met?'On Track · reported workout met the coaching criteria.':'Needs Improvement · '+checkpoint.fallback;
   }
+  function raceSelection(events,date,selectedId){
+    const ordered=[...events].sort((a,b)=>a.date.localeCompare(b.date));
+    const next=ordered.find(r=>r.date>=date);
+    const race=ordered.find(r=>r.id===selectedId)||next;
+    const i=race?ordered.indexOf(race):ordered.length;
+    return {race,next,previous:ordered[i-1],following:race?ordered[i+1]:null};
+  }
+  // For added events, hold the latest supported fitness milestone. Never infer
+  // a percentage gain from elapsed weeks or turn a workout pace into a goal.
+  function eventScenario(race,asOf,history,current){
+    const marathon=race.km===races.berlin.km;
+    const anchor=history.filter(r=>validResult(r)&&r.raceId!==race.id&&r.effort!=='controlled'&&
+      r.date<=asOf&&r.date>=races.tuneup.date&&r.km>=5&&r.km<=races.primary.km)
+      .sort((a,b)=>b.date.localeCompare(a.date))[0];
+    const before=race.date<races.tuneup.date;
+    const seconds=anchor?.seconds??checkpoints.find(c=>c.id==='CP4').rules.any[0].throughSeconds;
+    const km=anchor?.km??races.tuneup.km;
+    const build=marathon?plan.filter(w=>w.to<race.date).slice(-4):[];
+    const weeklyKm=build.length===4?build.reduce((n,w)=>n+stats(w).allIn,0)/4:null;
+    const equivalent=predict(seconds,km,race.km);
+    const projected=marathon?marathonSeconds(seconds,km,weeklyKm):equivalent;
+    // Hold shorter-distance fitness before CP4, independent of reported training volume.
+    const value=before&&marathon?marathonSeconds(current?.seconds,current?.km,weeklyKm):
+      before&&current?predict(current.seconds,current.km,race.km):before?null:projected;
+    return {...projection(race,asOf<=race.date&&value?[value]:[]),adherencePct:100,
+      basis:before?'Hold current fitness before CP4':anchor?'Verified result after CP4':'Hold CP4 equivalent fitness',
+      anchorId:before?null:anchor?.id??null,weeklyKm,
+      assumptions:'Race equivalent only. Follow the scheduled effort. No added gain beyond supported checkpoints.'};
+  }
   function raceOutlook(race,{history=athlete.history,reviews=[],asOf=chicagoDate(),from='0001-01-01'}={}){
-    const berlin=race.id===races.berlin.id;
+    const berlin=race.km===races.berlin.km;
+    const campaign=race.id===races.primary.id||race.id===races.berlin.id;
     if(asOf>race.date)asOf=race.date;
     const finished=plan.filter(w=>w.to<=asOf&&w.from>=from);
     const last=finished.at(-1)?.week||0;
@@ -851,24 +873,25 @@
       .filter(r=>r.km!=null&&r.week>last-4&&finished.some(w=>w.week===r.week));
     const weeklyKm=recent.length>=3?recent.reduce((n,r)=>n+r.km,0)/recent.length:null;
     const eligible=history.filter(r=>validResult(r)&&r.raceId!==race.id&&r.effort!=='controlled'&&r.date>=from&&r.date<=asOf&&r.date<=race.date&&
-      (Date.parse(asOf)-Date.parse(r.date))/DAY<=180&&r.km>=5&&r.km<race.km)
-      .sort((a,b)=>b.km-a.km||b.date.localeCompare(a.date));
+      (Date.parse(asOf)-Date.parse(r.date))/DAY<=180&&r.km>=5&&(!campaign&&!berlin||r.km<race.km))
+      .sort((a,b)=>campaign||berlin?b.km-a.km||b.date.localeCompare(a.date):
+        Math.abs(Math.log(a.km/race.km))-Math.abs(Math.log(b.km/race.km))||b.date.localeCompare(a.date));
     // Use the longest recent distance and show the spread across other race inputs.
     const evidence=eligible.filter((r,i)=>eligible.findIndex(t=>Math.abs(t.km-r.km)<.001)===i);
     const baseKm=weeklyKm??(evidence.length&&from<=trainingEvidence.reportedOn&&asOf>=trainingEvidence.reportedOn?coaching.reportedBaseKm:null);
-    const current=evidence.map(r=>berlin?marathonSeconds(r.seconds,r.km,baseKm):predict(r.seconds,r.km)).filter(Number.isFinite);
-    return {raceId:race.id,asOf,goalSeconds:race.cutoffSeconds,goalPace:race.cutoffSeconds/race.km,
-      bufferSeconds:race.bufferSeconds,bufferPace:race.bufferSeconds/race.km,
-      model:berlin?'Vickers–Vertosick Model 1':'Riegel · longest eligible race',exponent,
+    const current=evidence.map(r=>berlin?marathonSeconds(r.seconds,r.km,baseKm):predict(r.seconds,r.km,race.km)).filter(Number.isFinite);
+    return {raceId:race.id,asOf,goalSeconds:race.cutoffSeconds??null,goalPace:race.cutoffSeconds?race.cutoffSeconds/race.km:null,
+      bufferSeconds:race.bufferSeconds??null,bufferPace:race.bufferSeconds?race.bufferSeconds/race.km:null,
+      model:berlin?'Vickers–Vertosick Model 1':campaign?'Riegel · longest eligible race':'Riegel · nearest distance',exponent,
       ...projection(race,current),weeklyKm:baseKm,
       mileageBasis:weeklyKm!=null?'Reported recent weeks':baseKm!=null?'Reported base reference':'Insufficient mileage',
       evidenceIds:evidence.map(r=>r.id),referenceId:evidence[0]?.id??null,
-      scenario:trainingScenario(race,asOf,evidence)};
+      scenario:campaign?trainingScenario(race,asOf,evidence):eventScenario(race,asOf,history.filter(r=>r.date>=from),evidence[0])};
   }
   function projection(race,estimates){
     const seconds=estimates.length?Math.round(estimates[0]):null;
     const bounds=seconds?[Math.min(...estimates),Math.max(...estimates)]:null;
-    return {seconds,gapSeconds:seconds==null?null:seconds-race.cutoffSeconds,
+    return {seconds,paceSecondsPerKm:seconds?seconds/race.km:null,gapSeconds:seconds==null||!race.cutoffSeconds?null:seconds-race.cutoffSeconds,
       paceRange:bounds?.map(t=>t/race.km)??null,finishRange:bounds?.map(Math.round)??null};
   }
   // A conditional performance test, not a reward for logged kilometres.
@@ -894,10 +917,10 @@
     const baseline=evidence[0];
     const baselineEquivalent=baseline?predict(baseline.seconds,baseline.km,races.primary.km):null;
     const required=t=>berlin?requiredHalf(t,weeklyKm):predict(t,race.km,races.tuneup.km);
-    return {...projection(race,asOf<race.date?estimates:[]),weeklyKm,fromWeek:build[0].week,toWeek:build.at(-1).week,
-      sustainedWeeklyKm:sustained,sustainedSeconds:berlin&&asOf<race.date?Math.round(marathonSeconds(halves[0],races.primary.km,sustained)):null,
-      requiredAdaptationPct:baselineEquivalent&&asOf<race.date?round(100*(1-halves[0]/baselineEquivalent)):null,
-      fixedFitnessSeconds:baselineEquivalent&&asOf<race.date?Math.round(berlin?marathonSeconds(baselineEquivalent,races.primary.km,weeklyKm):baselineEquivalent):null,
+    return {...projection(race,asOf<=race.date?estimates:[]),weeklyKm,fromWeek:build[0].week,toWeek:build.at(-1).week,
+      sustainedWeeklyKm:sustained,sustainedSeconds:berlin&&asOf<=race.date?Math.round(marathonSeconds(halves[0],races.primary.km,sustained)):null,
+      requiredAdaptationPct:baselineEquivalent&&asOf<=race.date?round(100*(1-halves[0]/baselineEquivalent)):null,
+      fixedFitnessSeconds:baselineEquivalent&&asOf<=race.date?Math.round(berlin?marathonSeconds(baselineEquivalent,races.primary.km,weeklyKm):baselineEquivalent):null,
       adherencePct:100,basis,anchorKm:km,anchorSeconds:time,anchorId:anchor?.id??null,
       halfEquivalentSeconds:Math.round(halves[0]),requiredKm:berlin?races.primary.km:races.tuneup.km,
       requiredSeconds:Math.ceil(required(race.cutoffSeconds))-1,bufferEquivalentSeconds:Math.floor(required(race.bufferSeconds)),
@@ -905,7 +928,7 @@
       sensitivity:half?'Uses the verified half directly.': 'Riegel k 1.06–1.08 on the 8K conversion only. Not a confidence interval.'};
   }
   const halfVolume=buildVolume(16,19),berlinVolume=buildVolume(40,43),sustainedVolume=buildVolume(36,44);
-  const api={paceAdjustment,berlinCheckOutcome,raceOutlook,validWeekReview,reviewFields,reviewChoices,berlinChecks,priorPaceReferences,campaignRace,formatPace,formatPaceRange,resultPace,checkpointRecommendation,checkpointResult,planReview,coaching,checkpoints,hmSplits,hmStrategy,progressiveFrom,v2Effective,progressiveTargets,strengthFor,weightedHalfMarathon,marathonSeconds,trainingEvidence,paceReferences,revision,targetsForDate,paceScenario,targetFor,sessionSegments,weekProgress,categories,workoutKinds,categoryDays,validMonth,shiftMonth,monthGrid,zoneEffortGuides,workoutOn,parseDuration,validDate,validRace,validResult,personalBest,performance,countdown,workoutLabels,raceCalendar,athlete,races,sources,phases,targets,plan,strength,zones,stats,sessionStats,dateAt,chicagoDate,currentWeek,predict,round};
+  const api={paceAdjustment,berlinCheckOutcome,raceOutlook,validWeekReview,reviewFields,reviewChoices,berlinChecks,priorPaceReferences,campaignRace,formatPace,formatPaceRange,resultPace,checkpointRecommendation,checkpointResult,planReview,coaching,checkpoints,hmSplits,hmStrategy,progressiveFrom,v2Effective,progressiveTargets,strengthFor,weightedHalfMarathon,marathonSeconds,trainingEvidence,paceReferences,revision,targetsForDate,paceScenario,targetFor,sessionSegments,raceSelection,categories,workoutKinds,categoryDays,validMonth,shiftMonth,monthGrid,zoneEffortGuides,workoutOn,parseDuration,validDate,validRace,validResult,personalBest,performance,countdown,workoutLabels,raceCalendar,athlete,races,sources,phases,targets,plan,strength,zones,stats,sessionStats,dateAt,chicagoDate,currentWeek,predict,round};
   root.APEX=api;
   if(typeof module!=='undefined') module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

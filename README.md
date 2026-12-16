@@ -6,7 +6,13 @@ A personal, responsive running companion for Benz: 47 weeks from November 2, 202
 
 ## Performance & Analytics
 
-Choose Half Marathon or Full Marathon for race outlooks, observed trends, training progression, checkpoints and coach insights. Log actual weekly mileage in Training Progression. Add verified results in Performance Trends. Settings manages additional events and the Overview countdown. JSON and Markdown can include both campaign outlooks and actual weekly logs. The former Reports URL remains supported.
+## Race calendar and forecasts
+
+Overview follows the next event through race day. Browse earlier or later races and return to the next race without changing campaigns. Settings manages events. Performance → Race Outlook → Upcoming race predictions compares all events. The Full plan estimate assumes 100% adherence. Only verified results and reported weekly data describe actual performance. Daily completion tracking is retired. Old local marks are left untouched and excluded from exports.
+
+Primary forecasts retain the campaign models. Other distances use the closest recent verified race by distance ratio and Riegel k=1.07. Before Shamrock, hold current fitness. Starting on Shamrock day use the conditional 44-minute 8K equivalent or a subsequent eligible verified result. Added marathons use Model 1 with a four-week volume proxy. No additional gains are assumed after the plan. Estimates outside typical endurance distances are extrapolations. Scheduled efforts and progressive training paces govern execution. A forecast never creates a personal goal. JSON and Markdown include forecasts under Upcoming races. Custom ranges restrict evidence and can leave estimates unavailable.
+
+Choose Half Marathon or Full Marathon for race outlooks, observed trends, training progression, checkpoints and coach insights. Log actual weekly mileage in Training Progression. Add verified results in Performance Trends. Settings manages additional events. JSON and Markdown can include both campaign outlooks and actual weekly logs. The former Reports URL remains supported.
 
 ## Export Training Plan
 
@@ -16,7 +22,7 @@ In Settings, choose JSON or Markdown, select data sections, and export the entir
 
 ## Features and dependencies
 
-Overview with an interactive compact 47-week mileage arc and current-week marked-distance context, a date-driven Today's Workout card and dynamic primary-race countdown, Monday-first icon-only monthly Overview calendar, phase/week Calendar, six consistent workout categories with subtype filters and combined-day icons, calculated HRR zones with clearly estimated effort pace examples, campaign-specific volume charts, Settings for exports, athlete history, 14 strength guides with static two-frame movement illustrations and front/back muscle-region maps, and a unified Performance & Analytics page. Verified 5K/10K PBs, reported versus derived paces, Riegel equivalents and goal gaps remain distinct. Performance Trends supports local verified-result entry. Settings manages events and countdown focus. Optional manual completion marks and JSON export stay in the current browser. Overview retains Today, race countdown, weekly summary, monthly calendar and the training arc; its former plan-note and small performance-summary panels are removed. Full race performance remains on its dedicated page. The calendar is a proposal, not completed activity or confirmed race readiness.
+Overview with an interactive compact 47-week mileage arc and current-week planned-distance context, a date-driven Today's Workout card and automatic next-race countdown, Monday-first icon-only monthly Overview calendar, phase/week Calendar, six consistent workout categories with subtype filters and combined-day icons, calculated HRR zones with clearly estimated effort pace examples, campaign-specific volume charts, Settings for exports, athlete history, 14 strength guides with static two-frame movement illustrations and front/back muscle-region maps, and a unified Performance & Analytics page. Verified 5K/10K PBs, reported versus derived paces, Riegel equivalents and goal gaps remain distinct. Performance Trends supports local verified-result entry. Settings manages events. Overview retains Today, race countdown, weekly summary, monthly calendar and the training arc; its former plan-note and small performance-summary panels are removed. Full race performance remains on its dedicated page. The calendar is a proposal, not completed activity or confirmed race readiness.
 
 Shared interface refinements include readable supporting text, consistent form/focus/error states, field-linked validation, 44px dialog controls, responsive keyboard-accessible tables and focus clearance for mobile navigation. Historical records and local-storage formats are preserved. Local Chrome checks cover all nine views and the Reports alias at 320, 390, 768 and 1440 px; physical-device, screen-reader and live Pages checks remain outstanding.
 
@@ -68,7 +74,7 @@ Authenticate with your own GitHub account through the normal credential helper o
 
 3. On GitHub open Settings → Pages → Build and deployment. Select Source: Deploy from a branch; Branch: main; Folder: /(root); Save. Do not select GitHub Actions as a custom publishing source for this package. GitHub still uses its own deployment run internally. No custom workflow or deployment token needs to be added.
 4. Wait for GitHub's Pages deployment to finish; inspect Actions if it fails. Open the URL shown in Settings → Pages. A normal project URL has the form https://OWNER.github.io/REPOSITORY/ (placeholders only). Use the trailing slash. Confirm HTTPS and enable Enforce HTTPS when available. No domain or DNS change is needed for the standard URL.
-5. Check Overview, Calendar, Workouts, HR Zones, Performance & Analytics, Athlete and Strength at phone/tablet/desktop sizes. Open sessions, both analytics campaigns and exercise guides; check search/filtering, exact race totals, charts, Escape/focus, and JSON export. Temporarily mark a session, refresh, then undo it. Open and refresh /REPOSITORY/#calendar directly. Use hash routes; /REPOSITORY/calendar is not a route. Check for missing resources or browser security errors.
+5. Check Overview, Calendar, Workouts, HR Zones, Performance & Analytics, Athlete and Strength at phone/tablet/desktop sizes. Open sessions, both analytics campaigns and exercise guides; check search/filtering, exact race totals, charts, Escape/focus, and JSON export. Browse scheduled races and return to the next event. Open and refresh /REPOSITORY/#calendar directly. Use hash routes; /REPOSITORY/calendar is not a route. Check for missing resources or browser security errors.
 
 Official instructions: [publishing source](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) and [creating a static Pages site](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site). The .nojekyll marker disables Jekyll processing.
 
@@ -86,13 +92,13 @@ In the release repository, start from an up-to-date clean main, create an update
 
 ## Today's Workout
 
-The first Overview card resolves the current training date to the same calendar day object, independently of the week being browsed. It displays type, main km, effort/pace/HR reference, estimated all-in running duration, additional preparation and strength details, or a clear rest message. Tap for the full inspector. Dates outside the campaign show no prescription. A minute/focus/visibility check updates changed dates; an open dialog defers refresh until close. Duration estimates exclude walking, untimed mobility and strength; no activity is marked complete automatically.
+Overview puts Today's Workout and the next race first, side by side on wider screens. Tap the workout for the complete prescription. Full plan is a conditional race estimate. The week summary opens the selected Calendar week and includes preparation in planned kilometres. Browse months independently. Drag the 47-week mileage slider or use the arrow keys to inspect a week, then choose Open week or reset to the current week. Today follows the training date independently of the selected week.
 
 ## Categories, monthly calendar and effort guides
 
 Easy Run (easy/recovery), Long Run (regular/progressive), Speed (steady/fartlek/tempo/intervals/race practice), Strength, Rest (full/active) and Race are presentation categories over the original prescriptions. Combined days show multiple category icons; mileage is counted once. Reports show planned days by category, with overlap identified. No progressive session is invented when none is prescribed.
 
-Overview keeps Today first and replaces the week strip with a Monday-first month grid, defaulting to the training month. Browse previous/next months or return with This month. Cells contain dates, category icons and a subtle manual-completion dot; tap for the original full details. Dates outside the campaign have no fabricated prescription. One existing date-based completion mark applies to the whole combined day. Browsing the month does not change Today or the full Calendar's selected week.
+Overview keeps Today first and replaces the week strip with a Monday-first month grid, defaulting to the training month. Browse previous/next months or return with This month. Cells contain dates and category icons; tap for the original full details. Dates outside the campaign have no fabricated prescription. Browsing the month does not change Today or the full Calendar's selected week.
 
 Current RHR is63bpm, maximum201, and HRR138. Rounded HRR bands are132–146 /146–160 /160–173 /173–187 /187–201bpm. December 12 observed paces (average and range, min/km) are Z2 6:40 (6:25–6:55), Z3 6:18 (6:03–6:33), Z4 5:51 (5:36–6:06), and Z5 5:24 (5:09–5:39). Observed ranges overlap. Progressive coaching targets apply from Week 7.
 
@@ -124,9 +130,9 @@ Workout Details has persistent44px Previous day / Next day controls and an annou
 
 ## Release reliability and accessibility
 
-Unknown hash routes safely open Overview. Cross-tab completion/race changes update the open page, defer visual replacement while a dialog is open, then refresh on close. Dialog focus returns to the matching control. Explicit workouts take precedence over the progressive phase model. Workout empty states include Reset filters. Phone form inputs/selects use 16px text, scrolling tables gain keyboard access, and desktop navigation scrolls on short screens. No runtime package or additional asset is required.
+Unknown hash routes safely open Overview. Cross-tab weekly record and race changes update the open page, defer visual replacement while a dialog is open, then refresh on close. Dialog focus returns to the matching control. Explicit workouts take precedence over the progressive phase model. Workout empty states include Reset filters. Phone form inputs/selects use 16px text, scrolling tables gain keyboard access, and desktop navigation scrolls on short screens. No runtime package or additional asset is required.
 
-The app offers completion JSON export, not import or full race-data backup. Keep separate private copies of local race/result entries. A denied-storage visit keeps edits in memory with feedback. Local checks cover desktop Chrome and responsive viewport sizes; this does not establish physical iPhone/Safari/touch or assistive-speech behavior. The full development project's historical workflow is absent; this independent branch-root release does not require it.
+Keep private copies of local race entries and weekly records.
 
 ## Training and race-data maintenance
 
@@ -134,14 +140,14 @@ Monday is full rest. Regular easy sessions target 144–156 bpm. Follow cutbacks
 
 The new verified PBs are Will Run for Beer 5K (26:41, October 24, 2026) and Run Mag Mile 10K (57:34, September 12, 2026). The original 15.10 km / 1:29:57 result is retained. New 5K/10K distances are nominal, not inferred GPS distances. The 10K shows 5:45/km from 57:34 / 10 km, with 5:40/km preserved as the device-reported pace. Bests Within Scope also includes the measured 15.1 km result. Riegel HM equivalents are approximately 2:04:32 and 2:07:58; their spread is not a confidence interval or readiness guarantee.
 
-Added race data/primary selection use apex-racing-v1 in this browser with visit-only fallback. New verified 5 or 10 km PB entries recalculate projections. Dated evidence equivalents are calculated now, not fabricated forecasts from the past. Built-in race priorities and dates are in training.js. Changing primary focus updates countdown and target-distance equivalents but does not automatically generate or retime a training plan. Additional events appear as notices on matching campaign dates; training changes need review. No new activity logs or physiology are inferred. Added entries are local and not included in the completion export; retain a private copy. They do not modify repository files and do not sync across devices. Existing date-based completion marks remain untouched when the schedule changes; review earlier marks against the revised schedule.
+Added events and verified results use apex-racing-v1 with visit-only fallback. Events do not replace workouts.
 
 ## Actual weekly summaries
 
 User-reported totals/longest runs: W1 21.6/5.6 km; W2 21.3/6.1; W3 28.2/10; W4 27.2/9. No persistent soreness, unusual fatigue or pain reported November 29. They are stored separately in trainingEvidence and displayed read-only in Athlete/fitness report. Individual session dates, times, HR and preparation split were not supplied; daily completion marks are never inferred. Compare W5 all-in 28 km with reported W4 total 27.2 km (+2.9%), not only with the untouched W4 prescribed 22 km. Later tolerance remains conditional. The Berlin campaign begins in Week 32.
 
-## Completion marks and limits
+## Local data and limits
 
-The existing apex-progress-v2 browser key is unchanged. Same-origin updates retain marks; a different browser/device or a move from file/localhost to Pages does not transfer them. Export privately first and keep the old browser available. Export is a reference backup: import and sync do not exist, so re-entry is manual. Repository paths on the same origin share storage scope.
+The retired apex-progress-v2 key is ignored. Save a private export before switching devices. Automatic import and sync do not exist.
 
-This package has no service worker/offline cache and does not upload completion marks. Published use requires fetching static files; direct local use needs no network. Actual GitHub deployment, repository permissions, CDN/HTTPS, Safari/physical iPhone, touch and assistive technology behavior require checks in their real environments. Historical QA is retained privately in the source project, not shipped as release claims.
+This package has no service worker/offline cache and does not upload local records. Published use requires fetching static files; direct local use needs no network. Actual GitHub deployment, repository permissions, CDN/HTTPS, Safari/physical iPhone, touch and assistive technology behavior require checks in their real environments. Historical QA is retained privately in the source project, not shipped as release claims.
